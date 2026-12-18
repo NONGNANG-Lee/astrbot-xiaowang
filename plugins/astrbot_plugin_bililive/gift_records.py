@@ -50,7 +50,8 @@ def _id(*values):
 
 # 1 电池 = 100 个内部金额单位。全程用整数保存到 0.01 电池。
 # The web gift catalogue and SEND_GIFT_V2 still use "gold" and total_coin.
-# Only the event's actual total can enter a draw, never the catalogue price.
+# The platform total is always the reconciliation amount. For a blind box the
+# delivered item's unit value is separate and is used only by the draw ledger.
 BATTERY_TYPES = {"battery", "batteries", "electricity", "电池"}
 MAX_CENTI = 10**13
 
@@ -62,6 +63,46 @@ def _centi(value):
     if not m:
         return None
     return _number(int(m[1]) * 100 + int((m[2] or "").ljust(2, "0")), MAX_CENTI)
+
+
+def blind_origin(data, title):
+    """An empty protobuf Blind message is also present on ordinary gifts."""
+    meta = _obj(data.get("blind_gift")) or _obj(data.get("blindGift"))
+    name = (_text(_pick(meta, "original_gift_name", "originalGiftName"))
+            or _text(_pick(data, "original_gift_name", "blind_gift_name")))
+    if name:
+        return name
+    if (_number(_pick(meta, "original_gift_id", "originalGiftId"))
+            or _number(_pick(meta, "original_gift_price", "originalGiftPrice"))
+            or _number(data.get("blind_price"))
+            or data.get("is_blind_gift") in (1, "1", True)
+            or data.get("blind_gift") in (1, "1", True)
+            or data.get("action") in ("爆出", "开出")
+            or title.endswith("盲盒")):
+        return title if title.endswith("盲盒") else "盲盒"
+    return ""
+
+
+def _opened_unit(data, currency, gift_id, title, box):
+    """Read only the delivered item's price, never the box cost or order total."""
+    meta = _obj(data.get("blind_gift")) or _obj(data.get("blindGift"))
+    original_id = _number(_pick(meta, "original_gift_id", "originalGiftId"))
+    if (title == box or title.endswith("盲盒") or (original_id and original_id == gift_id)
+            or (not title and not (original_id and gift_id))):
+        return None
+    raw = _pick(data, "price", "unit_price", "gift_price")
+    if raw is not None and currency in ("gold", "battery"):
+        unit = _number(raw, 10**10) if currency == "gold" else _centi(raw)
+    else:
+        # A payment envelope can contain the box's unit cost. Only an item
+        # or its own gift_info may supply an explicit battery denomination.
+        keys = ("unit_battery", "unit_battery_num", "unit_price_battery",
+                "unitBattery", "price_battery", "battery_price")
+        value = _pick(data, *keys)
+        if value is None:
+            value = _pick(_obj(data.get("gift_info")), *keys)
+        unit = _centi(value)
+    return unit if unit and unit <= MAX_CENTI else None
 
 
 def _battery(data, count, currency, raw_total, unit, combo):
@@ -169,11 +210,14 @@ def _parse(command, data, streamer_uid, room_id, streamer_name, now):
         currency = "battery"
     elif currency not in ("gold", "silver"):
         currency = "unknown"
-    blind = _obj(data.get("blind_gift"))
-    blind_name = _text(blind.get("original_gift_name"))
+    blind = _obj(data.get("blind_gift")) or _obj(data.get("blindGift"))
+    blind_name = blind_origin(data, gift_name)
     unit = _number(_pick(data, "price", "unit_price", "gift_price"), 10**10)
     raw_total = _pick(data, "combo_total_coin", "total_coin") if combo else data.get("total_coin")
     battery = _battery(data, count, currency, raw_total, unit, combo)
+    if blind_name and not combo:
+        opened = _opened_unit(data, currency, gift_id, gift_name, blind_name)
+        battery = opened, battery[1], battery[2]
     total = _number(raw_total, 10**13)
     source = "reported" if total is not None else "unknown"
     if raw_total in (None, "") and not combo:
@@ -311,6 +355,23 @@ class GiftRecords:
         db.row_factory = sqlite3.Row
         return db
 
+    @staticmethod
+    def _complete_box(db, key, gift):
+        # Only fill a missing item price. The original debit, owner and order
+        # stay immutable, and a later replay can never change a known price.
+        if (not gift.blind_name or not gift.user_uid or not gift.gift_id or
+                not gift.unit_battery_centi or not gift.total_battery_centi
+                or gift.time_source != "platform"):
+            return
+        db.execute("""UPDATE gift_records SET unit_battery_centi=?,unit_price_coin=?,blind_name=?
+            WHERE event_key=? AND user_uid=? AND streamer_uid=? AND room_id=?
+            AND time_source='platform' AND event_time=? AND gift_id=? AND gift_name=?
+            AND count=? AND total_battery_centi=? AND unit_battery_centi IS NULL
+            AND blind_name IN (?, '盲盒', '疑似盲盒')""",
+            (gift.unit_battery_centi,gift.unit_price_coin,gift.blind_name,key,gift.user_uid,
+             gift.streamer_uid,gift.room_id,gift.event_time,gift.gift_id,gift.gift_name,
+             gift.count,gift.total_battery_centi,gift.blind_name))
+
     def record_batch(self, gifts):
         saved = duplicates = combos = 0
         with closing(self._db()) as db, db:
@@ -340,7 +401,9 @@ class GiftRecords:
                          gift.event_time,gift.gift_id,gift.count,gift.total_battery_centi)).rowcount:
                         db.execute("""INSERT OR IGNORE INTO gift_uid_updates(event_key,how,resolved_at)
                                       VALUES(?, 'same_order', ?)""",(gift.event_key,int(time.time())))
-                    if db.execute("SELECT 1 FROM gift_late_orders WHERE observed_key=?", (gift.event_key,)).fetchone():
+                    late = db.execute("SELECT canonical_key FROM gift_late_orders WHERE observed_key=?", (gift.event_key,)).fetchone()
+                    if late:
+                        self._complete_box(db, late[0], gift)
                         duplicates += 1
                         continue
                     if (gift.user_uid and gift.time_source == 'platform' and
@@ -353,6 +416,7 @@ class GiftRecords:
                             gift.gift_id,gift.count,gift.total_battery_centi,gift.user_uid)).fetchone()
                         if replacement:
                             db.execute("INSERT INTO gift_late_orders VALUES(?,?)",(gift.event_key,replacement[0]))
+                            self._complete_box(db, replacement[0], gift)
                             duplicates += 1
                             continue
                 cur = db.execute("""
@@ -368,6 +432,8 @@ class GiftRecords:
                     ON CONFLICT(event_key) DO NOTHING""", row)
                 saved += cur.rowcount
                 duplicates += 1 - cur.rowcount
+                if not cur.rowcount and gift.key_source == "order":
+                    self._complete_box(db, gift.event_key, gift)
         return saved, duplicates, combos
 
     def record(self, gift):

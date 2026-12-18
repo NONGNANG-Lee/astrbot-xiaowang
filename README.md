@@ -1,6 +1,6 @@
 # AstrBot 小汪维护版
 
-这是桌面版 AstrBot 的小汪源码维护仓库。当前版本对应小汪 2.1.0 与 B站订阅助手 2.7.0。
+这是桌面版 AstrBot 的小汪源码维护仓库。当前版本对应小汪 2.2.1-hf2 与 B站订阅助手 2.8.1。
 
 仓库只包含小汪相关插件源码和脱敏配置模板，不包含小星、群聊记录、知识库、礼物账本、Cookie、QQ OpenID、B站登录状态或桌面运行数据。
 
@@ -10,6 +10,13 @@
 - `plugins/astrbot_plugin_bililive` B站订阅、礼物记录、上舰监听和可选弹幕反馈底层
 - `config-templates` 可提交的空白配置模板
 - `docs` 脱敏部署与维护说明
+- `desktop` AstrBot 4.30.5 Windows x64 桌面宿主构建文件
+
+## 一键安装
+
+Windows x64 用户可从 GitHub Release 下载 `AstrBotDesktop-1.1.0-win-x64-Setup.exe`，运行安装程序并按向导选择是否登录 Windows 后自动启动。安装后在桌面前台填写自己的平台、模型和 B 站配置，再从插件市场安装其他插件。安装包不含本机账号和生产数据。
+
+当前桌面版内核为 AstrBot 4.30.5，安装包 SHA-256 会随 Release 一同提供。
 
 ## 本机部署
 

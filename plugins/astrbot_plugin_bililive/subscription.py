@@ -62,9 +62,7 @@ def normalize_target(entry: str, default_platform: str = "aiocqhttp") -> str:
 
 
 def split_at_all(token: str) -> Tuple[str, bool]:
-    """剥离目标末尾的 @all 标记：`
-apcat:123@all`` → `
-apcat:123, True``。"""
+    """剥离目标末尾的 @all 标记：``napcat:123@all`` → ``napcat:123, True``。"""
     s = (token or "").strip()
     if s.lower().endswith(AT_ALL_SUFFIX):
         return s[: -len(AT_ALL_SUFFIX)].strip(), True

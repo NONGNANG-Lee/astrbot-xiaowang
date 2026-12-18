@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>汪汪币账本</title>
   <script src="/api/plugin/page/bridge-sdk.js"></script>
-  <link rel="stylesheet" href="./lottery.css">
+  <link rel="stylesheet" href="./lottery.css?v=2.2.1">
 </head>
 <body>
   <main>
@@ -17,7 +17,7 @@
             <circle cx="24" cy="13" r="4"/><path d="M24 17v20m-8-15h16M11 27c1 6 6 8 13 11 7-3 12-5 13-11M9 31l2-5 5 2m16 0 5-2 2 5"/>
           </g>
         </svg>
-        <div><h1>汪汪币账本</h1><span class="muted">目标主播　·　直播间由本机配置</span></div>
+        <div><h1>汪汪币账本</h1><span class="muted">本机配置的 B 站直播间</span></div>
       </div>
       <div class="controls"><span id="live" class="badge">正在连接</span>
         <button id="refresh" type="button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6m2-12v6h-6"/></svg>刷新</button>
@@ -58,11 +58,13 @@
     </aside>
     <details>
       <summary>抽奖规则与记账说明</summary>
+      <p>从小汪 2.2.0 开始，付费盲盒按实际开出的礼物单价乘以数量累计，盒价只供对账。例如花 50 电池开出价值 25 电池的礼物，原余量为零时可抽 2 次，余下 5 电池。开出价值未确认时暂不抽奖。已结算的旧记录保留原结果。</p>
       <p>每个 B 站 UID 独立累计，满 10 电池抽 1 次，余量保留。每次中奖加 0.5 汪汪币。前 50 抽每抽概率 2%，连续 50 抽未中时第 51 抽为 4%，接下来每抽加 2 个百分点，第 99 抽必中。中奖后下一抽回到 2%。人工调整只影响余额。</p>
       <p>赠送抽数计入累计抽奖，与礼物抽奖共用保底。每抽明细和中奖记录会标明「赠送」。赠送不产生直播流水，也不消耗已有电池。</p>
       <p>「连续未中」是上次中奖后连续没中的抽数，从未中奖的账号显示总抽数。点账号的 UID 可只查看该账号的明细。每抽随机数为 0 到 9999 的整数，低于该抽概率对应的万分数即中奖。</p>
-      <p>群友发「小汪，绑定 B站 UID 123456」即可自助绑定。系统按首次申报绑定，不核验 B 站所有权，不能在群内覆盖已有绑定。未绑定时照常记账，绑定后仅在原绑定群提醒新抽奖，同一笔的多抽合并。只有管理员群聊账号能调整余额。</p>
+      <p>群友发「小汪，绑定 B站 UID 123456」即可自助绑定。系统按首次申报绑定，不核验 B 站所有权，不能在群内覆盖已有绑定。未绑定时照常记账，绑定后仅在原绑定群提醒新抽奖，同一笔的多抽合并。只有 Metro 的群聊账号能调整余额。</p>
       <p>本机管理员可在「账号余额」里点「赠送抽奖」，核对群名片和 B 站 UID 后确认赠送 1 抽或 10 抽。确认后立即抽奖，小汪会在原绑定群发一条结果。若页面中断，请先查「赠送记录」核对入账和群提醒状态。</p>
+      <p>绑错账号时，本机管理员可在「账号余额」里点「取消绑定」。解除后，群友可在群里发「小汪，绑定B站 UID ×××」，将 ××× 换成正确的数字 UID。汪汪币、电池、保底、赠送抽数、礼物和打卡记录都留在原 B 站账号下。</p>
       <p>仅统计本直播间的普通和批量礼物。免费礼物、估价、缺少 UID 或金额不明确的记录不抽奖。详情可在 B 站订阅助手的「礼物记录」核对。提醒状态依据 QQ 接口返回的消息编号，未确认时不会自动重发。</p>
       <p>每日打卡按北京时间凌晨 4 点切日。当天第一张人气票额外计入 1 个电池。直播不足 2 小时或当天没有直播时，不会因为缺卡强制中断连续天数；直播满 2 小时且当天没有打卡时，下一次打卡会从 1 天重新开始。</p>
     </details>
@@ -95,6 +97,28 @@
       <button type="button" id="giftConfirm" class="primary" hidden>确认赠送 1 抽</button>
     </div>
   </dialog>
-  <script src="./lottery.js"></script>
+  <dialog id="unbindDialog" aria-labelledby="unbindTitle" aria-describedby="unbindInfo">
+    <div class="dialogTop">
+      <span class="giftIcon unlinkIcon" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9.5 7 7 9.5m-1.8 2L3.7 13a5.2 5.2 0 0 0 7.3 7.3l3.3-3.3M9.7 7l3.3-3.3a5.2 5.2 0 0 1 7.3 7.3l-2 2M3 3l18 18"/>
+        </svg>
+      </span>
+      <h2 id="unbindTitle">确认取消绑定？</h2>
+    </div>
+    <dl id="unbindWho">
+      <dt>群名片</dt><dd id="unbindName" dir="auto"></dd>
+      <dt>B 站昵称</dt><dd id="unbindNick" dir="auto"></dd>
+      <dt>B 站 UID</dt><dd id="unbindUid"></dd>
+      <dt>绑定时间</dt><dd id="unbindTime"></dd>
+    </dl>
+    <p id="unbindInfo"></p>
+    <div id="unbindState" role="status" aria-live="polite"></div>
+    <div class="dialogActions">
+      <button type="button" id="unbindClose" autofocus>保留绑定</button>
+      <button type="button" id="unbindConfirm" class="danger" hidden>确认解绑</button>
+    </div>
+  </dialog>
+  <script src="./lottery.js?v=2.2.1-hf1"></script>
 </body>
 </html>

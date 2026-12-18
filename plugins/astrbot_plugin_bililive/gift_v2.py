@@ -35,6 +35,7 @@ def schema():
         (1, "gift_id", number), (2, "gift_name", text), (3, "num", number),
         (5, "price", number), (7, "total_coin", number), (8, "coin_type", text),
         (9, "tid", text), (10, "timestamp", number), (12, "rnd", text),
+        (18, "action", text),
     ])
     message("Batch", [
         (1, "uid", number), (2, "uname", text), (9, "blind_gift", "Blind"),
@@ -54,12 +55,16 @@ def unpack(data):
         # Some relays expose already decoded items. Never copy one outer payment
         # to every item, nor allow an item to redirect the room being recorded.
         room = {k: data[k] for k in ("roomid", "room_id", "ruid") if k in data}
-        common = {k: data[k] for k in ("sender_uinfo", "uid", "uname", "blind_gift",
+        common = {k: data[k] for k in ("sender_uinfo", "uid", "uname", "is_blind_gift",
+                                      "blind_gift_name", "blind_price", "original_gift_name",
                                       "timestamp", "coin_type", "is_free") if k in data}
+        outer = data.get("blind_gift") or data.get("blindGift")
         for item in items:
             if isinstance(item, dict) and all(k not in item or str(item[k]) == str(v)
                                               for k, v in room.items()):
-                yield {**common, **item, **room}
+                result = {**common, **item, **room}
+                result["blind_gift"] = item.get("blind_gift") or item.get("blindGift") or outer
+                yield result
         return
     if not isinstance(payload, str) or not 1 <= len(payload) <= 384 * 1024:
         raise ValueError("missing gift batch")
@@ -75,10 +80,14 @@ def unpack(data):
                 base[field] = data[field]
     # V2 batches can arrive with the canonical ID only in the authenticated
     # envelope. Neither the receiving anchor nor a masked nickname is an ID.
-    base.update(uid=batch.uid or data.get("uid"), uname=batch.uname or data.get("uname"), blind_gift={
-        "original_gift_name": batch.blind_gift.original_gift_name,
-        "original_gift_price": batch.blind_gift.original_gift_price,
-    })
+    base.update(uid=batch.uid or data.get("uid"), uname=batch.uname or data.get("uname"))
+    blind = data.get("blind_gift") or data.get("blindGift")
+    if batch.blind_gift.original_gift_name or batch.blind_gift.original_gift_price:
+        blind = {field.name: value for field, value in batch.blind_gift.ListFields() if value}
+    base["blind_gift"] = blind
+    for k in ("is_blind_gift", "blind_gift_name", "blind_price", "original_gift_name"):
+        if k in data:
+            base[k] = data[k]
     for item in batch.gift_list:
         # Explicit zero totals are meaningful. Do not synthesize missing fields.
         yield {**base, **{field.name: value for field, value in item.ListFields()}}

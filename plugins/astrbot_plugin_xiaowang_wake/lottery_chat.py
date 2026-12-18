@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from .lottery_store import Actor, COST, OPENID, Refused, batteries, chance, is_metro, points
 
 HELP = ("报「小汪，绑定B站 UID 123456」就能绑定自己的账号，绑定后不能自行换绑\n"
+        "盲盒按开出的礼物价值累计，盒价不另算\n"
         "每累计10电池抽1次，中奖加 0.5 汪汪币。前50抽每抽2%，连空50抽后每抽加2个百分点，"
         "第99抽必中，中奖后重置\n问「小汪，我多少抽没中了」就能查进度")
 BIND_HINT = "请发「小汪，绑定B站 UID 123456」，把数字换成你自己的 UID，绑定后不能自行换绑"
@@ -100,6 +101,8 @@ def parse_action(body, explicit, mentions=()):
         if not addressed and not re.match(r"^(?:(?:请|麻烦)?帮我|我要|我想|我来)?(?:绑定|关联)",text):
             return None
         return Action("bind_hint")
+    if addressed and re.fullmatch(r"(?:送的?|开了?)?盲盒(?:礼物)?(?:的)?(?:汪汪币|电池|抽奖|抽数)?(?:怎么|如何)(?:算|计算|记账|累计|计入|折算)(?:汪汪币|电池|抽奖|抽数)?[呀呢啊]?", text):
+        return Action("box_help")
     if text in ("抽奖规则", "汪汪币规则", "汪汪币怎么抽", "汪汪币帮助", "怎么抽奖", "怎么获得汪汪币",
                 "怎么绑定", "如何绑定", "抽奖帮助", "抽奖说明", "积分规则", "抽奖概率怎么算", "保底规则",
                 "怎么增加汪汪币", "如何增加汪汪币", "怎么赚汪汪币", "汪汪币怎么获得"):
@@ -160,10 +163,12 @@ def reply(store, actor: Actor, action: Action):
             return "群里只查自己的汪汪币和抽奖进度"
         if action.kind == "help":
             return HELP
+        if action.kind == "box_help":
+            return "盲盒按开出来的礼物价值算汪，盒价不另加。比如开出 25 电池，之前没余量就抽 2 次，剩下 5 电池接着攒"
         if action.kind == "bind_hint":
             return BIND_HINT
         if action.kind == "bad_adjust":
-            return ADJUST_HINT if is_metro(actor.openid) else "只有管理员可以调整汪汪币"
+            return ADJUST_HINT if is_metro(actor.openid) else "只有 Metro 本人可以调整汪汪币"
         if action.kind == "adjust":
             uid, after = store.adjust(actor, uid=action.uid, target=action.target, half=action.half)
             sign = "+" if action.half > 0 else ""
@@ -221,4 +226,4 @@ def announcement(item, current_name=""):
 def checkin_announcement(item, current_name=""):
     """The short public confirmation used by the daily activity."""
     name = notice_name(current_name) or notice_name(item.get("display_name")) or "这位群友"
-    return f"打卡成功！{name}已连续打卡{int(item.get('streak') or 1)}天，感谢支持直播间！"
+    return f"打卡成功！{name}已连续打卡{int(item.get('streak') or 1)}天，感谢支持大狗汪！"

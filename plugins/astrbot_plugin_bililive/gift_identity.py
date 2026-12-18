@@ -11,13 +11,13 @@ from urllib.parse import urlsplit
 
 import aiohttp
 
-from .runtime_config import OWNER, ROOM
+from .private_config import OWNER, ROOM, OWNER_NAME
 PLUGIN = "astrbot_plugin_bililive"
 NAV = "https://api.bilibili.com/x/web-interface/nav"
 QR = "https://passport.bilibili.com/x/passport-login/web/qrcode/"
 AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 HEAD = {"Referer": "https://www.bilibili.com/", "Origin": "https://www.bilibili.com", "User-Agent": AGENT}
-ENTROPY = ("AstrBotDesktop/BiliGift/v1/" + (OWNER or "unset")).encode("ascii")
+ENTROPY = b"AstrBotDesktop/BiliGift/v1"
 
 
 def location(directory):
@@ -191,7 +191,7 @@ def window():
     frame = tk.Frame(root,bg="white",padx=size(24),pady=size(22))
     frame.pack(padx=size(14),pady=size(14))
     label(frame,"小汪  /  B 站直播礼物",15,"#16243f",True).pack(anchor="w")
-    label(frame,"主播礼物账号    ·    UID " + (OWNER or "未配置"),10,"#3572c6").pack(anchor="w",pady=(size(3),size(12)))
+    label(frame,(OWNER_NAME or "本机主播") + "    ·    UID " + OWNER,10,"#3572c6").pack(anchor="w",pady=(size(3),size(12)))
     image_box = tk.Frame(frame,width=size(244),height=size(244),bg="#f5f8fc")
     image_box.pack()
     image_box.pack_propagate(False)

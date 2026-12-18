@@ -67,7 +67,7 @@ class Lottery:
     async def _snapshot(self, running):
         # No subject identifiers, message content or balances in the health file.
         self.last_snapshot = time.monotonic()
-        data = {"version": "2.1.0", "running": running, "updated_at": int(time.time()),
+        data = {"version": "2.2.1", "running": running, "updated_at": int(time.time()),
                 "last_sync": self.last_ok, "source_ok": self.last_ok > 0 and not self.problem,
                 "workers": sum(not t.done() for t in self.tasks)}
         def save():

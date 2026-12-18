@@ -1,0 +1,32 @@
+AstrBot Desktop Community Build 1.0.0
+Windows packaging and host code, 2026-12-16. Licensed under GNU AGPL v3 or later.
+Independent community packaging. No affiliation with upstream or Microsoft.
+
+AstrBot 4.30.3  |  https://github.com/AstrBotDevs/AstrBot/tree/v4.30.3
+The original backend, notices, EULA and AGPL license are in engine. Complete upstream source and desktop build files are in DesktopSource. The desktop launcher configures a private local profile, manages startup/shutdown and embeds the dashboard. Two translations were adapted for setup. See localize.py. The dashboard's own license is included in the upstream archive.
+
+Python 3.12.16, python-build-standalone 20261215  |  runtime/LICENSE.txt
+https://github.com/astral-sh/python-build-standalone
+Python packages and their individual license files are installed under runtime/Lib/site-packages. See windows-requirements.txt for the package inventory.
+
+Microsoft Edge WebView2 SDK 1.0.4402.50  |  WebView2-LICENSE.txt and WebView2-NOTICE.txt
+The standalone Edge WebView2 Runtime and Visual C++ x64 Redistributable installers are Microsoft products subject to their own terms.
+https://developer.microsoft.com/microsoft-edge/webview2/
+https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist
+
+Git for Windows (MinGit 2.56.1.2)  |  git/LICENSE.txt
+https://github.com/git-for-windows/git/releases/tag/v2.56.1.windows.2
+https://github.com/git-for-windows/build-extra
+
+FFmpeg 9.0.2 Essentials, Windows build by gyan.dev, bundled via imageio-ffmpeg 0.8.2. The executable is in bin/ffmpeg.exe. See ffmpeg -L for the license and ffmpeg -buildconf for its build configuration.
+https://www.gyan.dev/ffmpeg/builds/
+https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz
+https://github.com/GyanD/codexffmpeg
+
+Playwright 1.65.3 and Chromium headless shell build 1255
+https://github.com/microsoft/playwright/tree/v1.65.3
+https://chromium.googlesource.com/chromium/src/+/159.0.8154.6
+See browsers and runtime/Lib/site-packages/playwright/driver/package for license and notice files.
+
+Setup built with Inno Setup 7.1.1  |  InnoSetup.txt
+https://jrsoftware.org/isinfo.php

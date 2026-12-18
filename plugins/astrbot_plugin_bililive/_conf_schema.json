@@ -74,13 +74,13 @@
     "type": "list",
     "items": {"type": "string"},
     "default": [],
-    "hint": "每项填写一个主播的数字 UID，留空时不监听礼物。独立于开播订阅，不会自动添加其他主播的直播间。"
+    "hint": "每项填写一个主播的数字 UID，留空时不监听礼物。独立于开播订阅，不会自动添加小星或其他主播的直播间。"
   },
   "guard_notify_template": {
     "description": "上舰通知模板",
     "type": "string",
     "default": "⚓ {username} 在 {uname} 的直播间{action}啦（{level}），谢谢支持汪～",
-    "hint": "{username} 为观众公开昵称，{uname} 为主播，{level} 为舰长、提督或总督，{action} 为上舰、首次上舰、续舰或自动续舰，{num} 为数量，{room_id} 为直播间号。未明确说明首次或续费时统一写上舰。"
+    "hint": "{username} 为观众公开昵称，{uname} 为主播，{level} 为舰长、提督或总督，{action} 为上舰、首次上舰、续舰或自动续舰，{num} 为数量，{room_id} 为直播间号。{accompany} 为平台已确认的陪伴天数文案。模板未引用时自动附在末尾，查不到时省略。"
   },
   "send_cover": {
     "description": "推送附带直播封面图",
@@ -108,16 +108,16 @@
     "hint": "填入B站登录Cookie可获得更高API限额，减少被限流。留空则匿名请求。也可管理员私聊Bot发『b站登录』扫码自动获取。"
   },
   "enable_danmaku_feedback": {
-    "description": "小汪 · 中奖和打卡同步到直播间弹幕",
+    "description": "小汪 · 中奖、打卡和上舰弹幕",
     "type": "bool",
     "default": false,
-    "hint": "需要包含 SESSDATA 和 bili_jct 的主播登录 Cookie。开启后只发送小汪账本产生的中奖和打卡正反馈，失败不会影响群聊、礼物监听或抽奖。"
+    "hint": "需要包含 SESSDATA 和 bili_jct 的主播登录 Cookie。仅发到指定主播直播间。汪汪币中奖包括未绑定的观众，打卡沿用绑定规则，上舰含续舰。初次启用自动跳过旧记录。其他消息不发。"
   },
   "danmaku_feedback_interval": {
     "description": "直播间弹幕最短发送间隔（秒）",
     "type": "int",
     "default": 8,
-    "hint": "用于合并高峰期的打卡和中奖反馈，实际范围 3 至 60 秒。"
+    "hint": "三类弹幕共用此间隔，范围 3 至 60 秒。同笔多次中奖合并为一条。"
   },
   "live_notify_template": {
     "description": "开播通知模板",

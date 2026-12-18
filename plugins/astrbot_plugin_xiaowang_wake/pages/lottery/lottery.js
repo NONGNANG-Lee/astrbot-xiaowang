@@ -16,7 +16,7 @@ const titles = {
   wins:["中奖时间","B 站 UID","抽数","本抽概率","随机数","中奖奖励","此前未中","入账编号"],
   adjustments:["调整时间","B 站 UID","操作人","调整前","变动","调整后"],
   grants:["编号","赠送时间","群名片","B 站 UID","赠送结果","获得汪汪币","抽后余额","群提醒"],
-  gifts:["入账编号","送礼时间","B 站 UID","电池","抽奖","获得汪汪币","余量","群提醒"]
+  gifts:["入账编号","送礼时间","B 站 UID","抽奖计入（电池）","抽奖","获得汪汪币","余量","群提醒"]
 };
 let filters = {view:"accounts",status:"all",query:"",focus:"",page:1};
 let sequence = 0, loading = false;
@@ -34,7 +34,7 @@ function selectUID(uid) {
   filters = {view:"draws",focus:uid,status:"all",query:"",page:1};
   load();
 }
-function row(item,view,canGrant) {
+function row(item,view,canGrant,canUnbind) {
   const tr = node($("rows"),"tr");
   let col = 0;
   function cell(value,cls) {
@@ -69,17 +69,27 @@ function row(item,view,canGrant) {
     node(track,"i").style.width = (item.miss_streak/98*100) + "%";
     node(cell(),"span",item.next_percent + "%",item.next_percent > 2 ? "pill warn" : "pill");
     node(cell(energy(item.remainder_centi) + " / 10"),"small","累计 " + energy(item.total_centi));
-    node(cell(item.checkin_streak ? item.checkin_streak + " 天" : "未打卡"),"small",item.checkin_last_day || "东八区 04:00 切日");
+    cell(item.checkin_streak > 0 ? "已打卡 " + item.checkin_streak + " 天" : "未打卡");
     const ts = time(item.last_win_at).split(" ");
     const td = cell(item.last_win_at ? ts[0] : "尚未中奖","muted");
     if (ts[1]) node(td,"small",ts[1]);
-    if (canGrant) {
+    if (canGrant || canUnbind) {
       const action = cell(null,"action");
       if (item.bound_at) {
-        const button = node(action,"button","赠送抽奖","grant");
-        button.type = "button";
-        button.title = "给 " + (item.display_name || item.bili_uid) + " 赠送 1 抽或 10 抽";
-        button.onclick = () => openGift(item);
+        const controls = node(action,"div",null,"accountActions");
+        if (canGrant) {
+          const button = node(controls,"button","赠送抽奖","grant");
+          button.type = "button";
+          button.title = "给 " + (item.display_name || item.bili_uid) + " 赠送 1 抽或 10 抽";
+          button.onclick = () => openGift(item);
+        }
+        if (canUnbind) {
+          const unlink = node(controls,"button","取消绑定","unbind");
+          unlink.type = "button";
+          unlink.title = "解除与 B 站 UID " + item.bili_uid + " 的绑定";
+          unlink.setAttribute("aria-haspopup","dialog");
+          unlink.onclick = () => openUnbind(item);
+        }
       } else node(action,"span","需先绑定","muted");
     }
   } else if (view === "grants") {
@@ -92,16 +102,31 @@ function row(item,view,canGrant) {
     cell(half(item.balance_half));
     receipt();
   } else if (view === "gifts") {
-    cell("#" + item.id);
+    const entry = cell("#" + item.id);
+    if (item.source === "checkin") node(entry,"small","打卡奖励");
+    else if (item.gift_name) {
+      const gift = item.gift_name + " × " + num(item.quantity);
+      node(entry,"small",item.blind_name ? item.blind_name + " → " + gift : gift);
+    }
     cell(time(item.event_time));
     id();
-    node(cell(energy(item.centi)),"small",outcome[item.outcome] || "待核对");
+    const posted = item.outcome === "credited" || item.outcome === "free";
+    const amount = cell(posted ? energy(item.centi) : "—");
+    const why = item.source === "blind_pending" && item.outcome !== "no_uid" ? "盲盒待核对" :
+      item.legacy_box ? "旧规则 · 按盒价" : outcome[item.outcome] || "待核对";
+    node(amount,"small",why);
+    if (item.blind_name) {
+      const opened = item.opened_unit_centi == null ? "待核对" : energy(item.opened_unit_centi * item.quantity);
+      node(amount,"small","实付 " + energy(item.paid_centi) + " · 开出 " + opened);
+    } else if (!posted && item.centi != null) {
+      node(amount,"small","待核对 " + energy(item.centi));
+    }
     cell(item.draws + " 抽 · 中 " + item.wins);
     cell("+" + half(item.added_half),item.added_half ? "blue" : "");
     cell(item.remainder_centi == null ? "—" : energy(item.remainder_centi));
     receipt();
   } else if (view === "adjustments") {
-    cell(time(item.created_at)); id(); cell("管理员");
+    cell(time(item.created_at)); id(); cell("Metro");
     cell(half(item.before_half)); cell((item.delta_half > 0 ? "+" : "") + half(item.delta_half),"blue");
     node(cell(),"strong",half(item.after_half));
   } else {
@@ -143,16 +168,16 @@ function render(data) {
   $("review").textContent = (s.failed ? "待发 " + num(s.pending) + " · " : "") + "待核对礼物 " + num(s.skipped) + " 笔";
   $("head").replaceChildren();
   const tr = node($("head"),"tr");
-  const headers = data.view==="accounts" && !data.can_grant ? titles.accounts.slice(0,-1) : titles[data.view];
+  const headers = data.view==="accounts" && !data.can_grant && !data.can_unbind ? titles.accounts.slice(0,-1) : titles[data.view];
   headers.forEach(title => node(tr,"th",title).scope="col");
   $("rows").replaceChildren();
-  data.rows.forEach(item => row(item,data.view,data.can_grant));
+  data.rows.forEach(item => row(item,data.view,data.can_grant,data.can_unbind));
   $("empty").hidden = !!data.rows.length;
   if (!data.rows.length) {
     const empty = {accounts:"还没有账号\n首次绑定或收到可记账的礼物后，账号会显示在这里",
       draws:"还没有抽奖记录\n同一账号每累计 10 电池抽一次",wins:"还没有中奖记录\n每次中奖会记入 0.5 汪汪币",
       grants:"还没有赠送记录\n可在账号余额里向已绑定的群友赠送抽奖",
-      gifts:"还没有礼物入账\n连击汇总不会重复计入",adjustments:"还没有人工调账记录\n只有管理员可以在小汪群里调整余额"};
+      gifts:"还没有礼物入账\n连击汇总不会重复计入",adjustments:"还没有人工调账记录\n只有 Metro 本人可以在小汪群里调整余额"};
     $("empty").textContent = filters.query || filters.status !== "all" ? "没有符合条件的记录\n请换个关键词，或重置筛选条件" : empty[data.view];
   }
   const pages = Math.max(1, Math.ceil(data.total/data.page_size));
@@ -181,6 +206,10 @@ async function load(quiet=false) {
     const data = res.data || res;
     if (data.disabled) throw Error("disabled");
     if (!Array.isArray(data.rows) || !titles[data.view]) throw Error("data");
+    if (!data.rows.length && filters.page > 1 && data.page_size > 0) {
+      const last = Math.max(1, Math.ceil(data.total/data.page_size));
+      if (last < filters.page) { filters.page = last; return load(quiet); }
+    }
     $("stats").hidden = false;
     render(data);
   } catch (err) {
@@ -213,11 +242,14 @@ $("next").onclick = () => { filters.page++; load(); };
 $("refresh").onclick = () => load();
 const dialog = $("giftDialog");
 let gift = null;
-async function callGift(body) {
+const unbindDialog = $("unbindDialog");
+let unbind = null;
+const callGift = body => adminPost("grant",body);
+async function adminPost(operation,body) {
   let timer;
   try {
     const response = await Promise.race([
-      bridge.apiPost("page/lottery/grant",body),
+      bridge.apiPost("page/lottery/"+operation,body),
       new Promise((_,reject) => { timer = setTimeout(() => reject(Error("timeout")),8000); })
     ]);
     return response.data || response;
@@ -238,7 +270,7 @@ function amount() {
 }
 $("giftChoice").onchange = () => { $("giftConfirm").textContent = "确认赠送 " + amount() + " 抽"; };
 async function openGift(item) {
-  if (dialog.open || gift) return;
+  if (dialog.open || gift || unbind) return;
   // Discard a background refresh that was already in flight.
   sequence++;
   loading = false;
@@ -259,6 +291,8 @@ async function openGift(item) {
     if (gift !== current) return;
     if (preview.refused) return stopGift(preview.refused);
     if (preview.bili_uid !== current.uid || !preview.request_id) throw Error("preview");
+    if (preview.binding_revision !== item.binding_revision)
+      return stopGift("绑定信息已变化，请关闭窗口，刷新列表后再核对。");
     current.request_id = preview.request_id;
     $("giftName").textContent = preview.display_name;
     $("giftAccount").textContent = "B 站 UID " + current.uid + (preview.username ? " · " + preview.username : "");
@@ -335,7 +369,86 @@ dialog.onclose = () => {
   gift = null;
   if (refresh) load(true);
 };
+function unbindState(message,cls="muted") {
+  $("unbindState").textContent = message;
+  $("unbindState").className = cls;
+}
+function finishUnbind(title,message,cls="warn") {
+  $("unbindTitle").textContent = title;
+  $("unbindConfirm").hidden = true;
+  $("unbindInfo").textContent = "";
+  $("unbindClose").disabled = false;
+  $("unbindClose").textContent = cls==="ok" ? "完成" : "关闭";
+  unbindState(message,cls);
+  $("unbindClose").focus();
+}
+function showBinding(info) {
+  $("unbindName").textContent = info.display_name || "暂无群名片";
+  $("unbindNick").textContent = info.username || "暂无昵称";
+  $("unbindUid").textContent = info.bili_uid;
+  $("unbindTime").textContent = time(info.bound_at);
+}
+async function openUnbind(item) {
+  if (unbindDialog.open || unbind || gift || !item.bound_at) return;
+  sequence++;
+  loading = false;
+  const current = unbind = {uid:item.bili_uid};
+  $("unbindTitle").textContent = "确认取消绑定？";
+  $("unbindClose").textContent = "保留绑定";
+  $("unbindClose").disabled = false;
+  $("unbindConfirm").hidden = true;
+  $("unbindInfo").textContent = "";
+  showBinding(item);
+  unbindState("正在核对绑定信息…");
+  unbindDialog.showModal();
+  try {
+    const preview = await adminPost("unbind",{action:"prepare",uid:current.uid});
+    if (current !== unbind || !unbindDialog.open) return;
+    if (preview.refused) return finishUnbind("请核对绑定信息",preview.refused);
+    if (preview.bili_uid !== current.uid || !preview.request_id || preview.bound_at !== item.bound_at ||
+        preview.binding_revision !== item.binding_revision)
+      return finishUnbind("绑定信息已变化","请关闭窗口，刷新列表后再核对。");
+    current.request_id = preview.request_id;
+    showBinding(preview);
+    $("unbindInfo").textContent = "解除后，双方都可以重新绑定。汪汪币、电池、抽奖保底、礼物和打卡记录都保留在这个 B 站 UID 下。";
+    unbindState("尚未发出的旧群提醒会取消。");
+    $("unbindConfirm").hidden = false;
+  } catch {
+    if (current === unbind) finishUnbind("未能核对绑定","本次未解绑，请刷新后重试。");
+  }
+}
+async function confirmUnbind() {
+  const current = unbind;
+  if (!current?.request_id || current.submitted || !unbindDialog.open) return;
+  current.submitted = current.busy = true;
+  $("unbindConfirm").hidden = true;
+  $("unbindClose").disabled = true;
+  unbindState("正在解除绑定…");
+  const body = {uid:current.uid,request_id:current.request_id};
+  let receipt;
+  try {
+    receipt = await adminPost("unbind",{...body,action:"confirm"});
+  } catch {
+    // An interrupted response must never cause a second write.
+    unbindState("正在核对本次操作结果…");
+    try { receipt = await adminPost("unbind",{...body,action:"status"}); } catch {}
+  }
+  if (current !== unbind) return;
+  current.busy = false;
+  if (receipt?.refused) {
+    finishUnbind("未解除绑定",receipt.refused);
+  } else if (receipt?.released === true && receipt.bili_uid === current.uid) {
+    finishUnbind("原绑定已解除","账本记录已保留。请让群友在群里向小汪绑定正确的 B 站 UID。","ok");
+  } else {
+    finishUnbind("请核对绑定状态","暂时无法确认结果，请刷新账号列表核对，避免重复操作。");
+  }
+  await load(true);
+}
+$("unbindConfirm").onclick = confirmUnbind;
+$("unbindClose").onclick = () => { if (!unbind?.busy) unbindDialog.close(); };
+unbindDialog.oncancel = e => { if (unbind?.busy) e.preventDefault(); };
+unbindDialog.onclose = () => { unbind = null; };
 setInterval(() => {
-  if ($("auto").checked && !document.hidden && !dialog.open && !loading && !document.activeElement.closest("tbody")) load(true);
+  if ($("auto").checked && !document.hidden && !dialog.open && !unbindDialog.open && !loading && !document.activeElement.closest("tbody")) load(true);
 },15000);
 load();

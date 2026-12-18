@@ -162,6 +162,30 @@ def digest(*values):
     return hashlib.blake2s("\0".join(str(x) for x in values).encode(), digest_size=16).hexdigest()
 
 
+def valid_days(value):
+    n = _int(value)
+    return n if 0 < n <= 10000 else 0
+
+
+def _reported_days(data, guard, raw_user, host):
+    # A purchase length, a start/end interval and a fan medal are not tenure.
+    for field in (guard, data):
+        days = valid_days(field.get("accompany_days"))
+        if days:
+            return days
+    text = data.get("toast_msg")
+    if not isinstance(text, str):
+        return 0
+    text = re.sub(r"<%.*?%>", "", text[:512])
+    for name in (raw_user, host):
+        if isinstance(name, str) and name:
+            text = text.replace(name, "")
+    text = re.sub(r"\s+", "", text)
+    # Accept the server's explicit day counter only. Do not parse gifts of extra days.
+    match = re.search(r"(?:累计陪伴|已陪伴|今天是(?:TA|ta|他|她)?陪伴)(?:了)?(?:主播|你|您)?(?:的)?(?:第)?([0-9]{1,5})天", text)
+    return valid_days(match[1]) if match else 0
+
+
 @dataclass(frozen=True)
 class Purchase:
     user: str
@@ -172,6 +196,11 @@ class Purchase:
     when: int
     command: str
     identifiable: bool
+    accompany_days: int = 0
+
+    @property
+    def accompany(self):
+        return f"已陪伴{self.accompany_days}天" if valid_days(self.accompany_days) else ""
 
     @property
     def priority(self):
@@ -222,6 +251,7 @@ class Purchase:
             key.when,
             main.command,
             key.identifiable,
+            main.accompany_days or self.accompany_days or other.accompany_days,
         )
 
 
@@ -266,6 +296,7 @@ def purchase(doc: dict, room_id: int, uname: str, now: int) -> Purchase | None:
         when or now,
         cmd,
         bool(uid),
+        _reported_days(data, guard, raw, uname),
     )
 
 

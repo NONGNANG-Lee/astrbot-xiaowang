@@ -28,7 +28,6 @@ from astrbot.core.utils.astrbot_path import get_astrbot_temp_path
 from astrbot.core.utils.quoted_message_parser import extract_quoted_message_images
 
 from .knowledge import RECALL_RULES, GroupKnowledge
-from .runtime_config import PLATFORM as XIAOWANG_PLATFORM_ID
 from .local_embedding import register_local_embedding
 from .lottery import Lottery
 from .lottery_page import LotteryPage
@@ -41,6 +40,25 @@ from .trace import TracePage
 HISTORY_LIMIT = 20
 FOLLOW_UP_WINDOW_SECONDS = 60
 _MEDIA_ONLY = re.compile(r"(?:\[(?:表情|图片|动画表情|image|gif)\]\s*)+", re.I)
+# LLM occasionally appends one stray digit directly to an otherwise complete
+# Chinese sentence. Keep prices, percentages, dates and quantities intact.
+_TRAILING_LONE_DIGIT = re.compile(r"(?P<body>[\u3400-\u9fff])(?P<digit>[0-9])$")
+
+
+def _clean_xiaowang_answer(text: str) -> str:
+    value = str(text or "").strip()
+    if not value or not _TRAILING_LONE_DIGIT.search(value):
+        return value
+    # A terminal digit is meaningful when it belongs to an obvious numeric
+    # expression. Otherwise it is the malformed output seen in production.
+    tail = value[-12:]
+    if re.search(r"(?:第|共|有|是|为|到|约|抽|中|连续|剩|还差|余额|UID|uid|"
+                 r"[年月日时分秒天次个条张元块电池%％./:-])\s*[0-9]$", tail):
+        return value
+    return value[:-1].rstrip()
+
+
+from .private_config import PLATFORM as XIAOWANG_PLATFORM_ID
 XIAOWANG_PERSONA_ID = "xiaowang_qq_imported"
 
 
@@ -118,7 +136,7 @@ def _protect_primary(runner):
     "astrbot_plugin_xiaowang_wake",
     "local",
     "群聊提到小汪时携带近期上下文，并接续同话题反馈",
-    "2.1.0",
+    "2.2.1-hf2",
 )
 class XiaowangWakePlugin(Star):
     def __init__(self, context: Context, config=None) -> None:
@@ -413,16 +431,21 @@ class XiaowangWakePlugin(Star):
             or not (response.completion_text or "").strip()
         ):
             return
+        original_text = response.completion_text
+        cleaned_text = _clean_xiaowang_answer(original_text)
+        if cleaned_text != original_text:
+            response.completion_text = cleaned_text
+            logger.warning("[xiaowang_wake] removed a stray terminal digit from the final reply")
         turn = event.get_extra("xiaowang_group_turn")
         if not isinstance(turn, GroupTurn):
             return
         event.set_extra("xiaowang_group_turn", None)
         tail = event.get_extra("xiaowang_after_text")
         self._remember(
-            event.unified_msg_origin, turn.question, (response.completion_text or "").strip()
+            event.unified_msg_origin, turn.question, _clean_xiaowang_answer(response.completion_text)
         )
         if isinstance(tail, AfterText):
-            tail.answer = response.completion_text.strip()
+            tail.answer = _clean_xiaowang_answer(response.completion_text)
             # Associate the optional image only with this reply, even when
             # the pacer finishes after a newer message has opened a new turn.
             tail.follow_up = self.follow_up_state[event.unified_msg_origin]

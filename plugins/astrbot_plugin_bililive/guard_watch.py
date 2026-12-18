@@ -15,12 +15,15 @@ from dataclasses import dataclass
 from astrbot.api import logger
 
 from .guard_events import GIFT_COMMANDS, Purchase, Receipts, TEMPLATE, clean_name, purchase
+from .guard_days import with_days
 from .guard_socket import GuardSocket, LiveError
 from .gift_records import parse_all
 from . import gift_identity
 from .gift_owner import OwnerSync
 
-from .runtime_config import PLATFORM
+from .private_config import OWNER
+
+PLATFORM = os.environ.get("BILILIVE_NOTIFY_PLATFORM_ID", "")
 PREFIX = f"{PLATFORM}:GroupMessage:"
 MERGE_SECONDS = 2.5
 
@@ -29,6 +32,7 @@ MERGE_SECONDS = 2.5
 class Pending:
     event: Purchase
     targets: set[str]
+    to_room: bool = False
 
 
 class GuardWatch:
@@ -262,13 +266,15 @@ class GuardWatch:
             except asyncio.QueueFull:
                 return self.gift_queue.put(item)
             return
-        if self.plugin._in_quiet_hours():
-            return
         event = purchase(doc, room, current[1], int(time.time()))
         if event is None:
             return
-        targets = self.targets().get(uid)
-        if not targets:
+        # The streamer's own live room has an independent destination. Never
+        # broadcast another creator's events or use QQ subscribers as a fan-out.
+        feedback = getattr(self.plugin, "danmaku", None)
+        to_room = bool(feedback and feedback.accepts_guard(uid, room, event))
+        targets = set() if self.plugin._in_quiet_hours() else self.targets().get(uid, set())
+        if not targets and not to_room:
             return
         self.last_seen = int(time.time())
         for (up, rid, _, _), pending in self.pending.items():
@@ -280,7 +286,7 @@ class GuardWatch:
             logger.warning("[bili_guard] Notification queue full")
             return
         key = (uid, room, event.actor, event.when)
-        self.pending[key] = Pending(event, targets)
+        self.pending[key] = Pending(event, targets, to_room)
         task = asyncio.create_task(self._flush(uid, room, key), name="bili-guard-notice")
         self.outgoing.add(task)
         task.add_done_callback(self.outgoing.discard)
@@ -355,6 +361,9 @@ class GuardWatch:
         from . import __version__
         health.update(updated_at=int(time.time()), version=__version__, running=status["running"],
                       guard_connected=status["connected"], guard_total=status["total"])
+        feedback = getattr(self.plugin, "danmaku", None)
+        if feedback and hasattr(feedback, "health"):
+            health["danmaku"] = feedback.health()
         def save():
             tmp = self.health_file.with_suffix(".tmp")
             tmp.write_text(json.dumps(health, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -368,10 +377,22 @@ class GuardWatch:
         try:
             await asyncio.sleep(MERGE_SECONDS)
             pending = self.pending.pop(key)
+            if self.closed or self.rooms.get(uid, (None, ""))[0] != room:
+                return
+            event = pending.event
+            try:
+                event = await with_days(uid, room, event)
+            except Exception as exc:
+                logger.info("[bili_guard] Accompaniment unavailable: %s", type(exc).__name__)
+            if pending.to_room and not self.closed and self.rooms.get(uid, (None, ""))[0] == room:
+                try:
+                    await self.plugin.danmaku.enqueue_guard(uid, room, event, self.receipts)
+                except Exception as exc:
+                    logger.warning("[bili_guard] Live feedback unavailable: %s", type(exc).__name__)
             for target in sorted(pending.targets):
                 async with self.send_slots:
                     try:
-                        await self._deliver(uid, room, target, pending.event)
+                        await self._deliver(uid, room, target, event)
                     except Exception as exc:
                         self.failures += 1
                         logger.warning("[bili_guard] Notification not retried: %s", type(exc).__name__)
@@ -420,7 +441,10 @@ class GuardWatch:
             action=event.action,
             num=event.count,
             room_id=room,
+            accompany=event.accompany,
         ).strip()[:500]
+        if text and event.accompany and "{accompany}" not in template:
+            text = text[:475] + "\n⚓ " + event.accompany
         if not text or self.plugin._output_blocked(text, uname, event.user, event.level):
             return
         self._check_session(target)

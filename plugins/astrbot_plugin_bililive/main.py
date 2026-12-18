@@ -44,7 +44,7 @@ class _SafeFormatDict(dict):
         return "{" + key + "}"
 
 
-@register("astrbot_plugin_bililive", "lianzy", "B站订阅助手：直播、礼物、上舰、动态与置顶评论推送", "2.7.0")
+@register("astrbot_plugin_bililive", "lianzy", "B站订阅助手：直播、礼物、上舰、动态与置顶评论推送", "2.8.1")
 class BiliLivePlugin(Star):
     def __init__(self, context: Context, config: AstrBotConfig = None):
         super().__init__(context)
@@ -777,7 +777,7 @@ class BiliLivePlugin(Star):
             "live_notify_template": {"uname": "x", "title": "x", "room_id": 0},
             "end_notify_template": {"uname": "x", "room_id": 0},
             "guard_notify_template": {"uname": "x", "username": "y", "level": "舰长",
-                                      "action": "上舰", "num": 1, "room_id": 0},
+                                      "action": "上舰", "num": 1, "room_id": 0, "accompany": "已陪伴30天"},
             "dynamic_notify_template": {
                 "uname": "x", "action": "x", "title": "x", "text": "x", "url": "x",
             },
@@ -1473,7 +1473,7 @@ class BiliLivePlugin(Star):
                 retry.append(kind)
                 outcome = "waiting"
             tracker.record(uid, kind, outcome or "disabled", start)
-            logger.info("[bili_live] 直播提醒 UID=%s type=%s result=%s", uid, kind, outcome or "disabled")
+            logger.info("[bili_live] 小星 UID=%s type=%s result=%s", uid, kind, outcome or "disabled")
         if retry:
             tracker.waiting[key] = {"events": retry, "time": created, "stamp": stamp, "state": state}
 

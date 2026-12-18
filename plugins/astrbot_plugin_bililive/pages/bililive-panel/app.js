@@ -450,7 +450,7 @@
     function recent(ts) { return ts ? new Date(ts * 1000).toLocaleString("zh-CN") : "暂无"; }
     var outcomes = {
       ack: "QQ 已返回消息编号", unconfirmed: "未获取到消息编号，未重发",
-      waiting: "发送前直播提醒尚未就绪", uncertain: "连接中断或超时，未重发",
+      waiting: "发送前小星尚未就绪", uncertain: "连接中断或超时，未重发",
       failed: "发送失败", filtered: "关键词已拦截", disabled: "提醒已关闭或已退订"
     };
     var reminders = (st.xing_reminders || []).slice().reverse().map(function (entry) {
@@ -458,7 +458,7 @@
       return esc(recent(entry.time)) + " · " + esc((row && row.uname) || ("UID " + entry.uid)) +
         " · " + (entry.kind === "live" ? "开播" : "关播") + " · " + esc(outcomes[entry.result] || "未知");
     });
-    items.push('<div class="list-item"><span class="nm reminder-log"><b>直播提醒</b><br>' +
+    items.push('<div class="list-item"><span class="nm reminder-log"><b>小星直播提醒</b><br>' +
       (reminders.length ? reminders.join("<br>") : "暂无开播或关播记录") +
       '<br><span class="hint">显示最近 6 条。消息编号表示 QQ 接口已受理。</span></span></div>');
     items.push('<div class="list-item"><span class="nm"><b>小汪上舰监听</b>　' +
@@ -535,7 +535,7 @@
     var signHint = {guest:"当前为访客模式", expired:"礼物登录已失效", wrong:"登录账号与主播不符", network:"主播验证暂时不可用"};
     var check = guard.gift_report_checked ? "　·　上次对账 " + giftClock.format(guard.gift_report_checked * 1000) : "";
     var syncError = !["checked","idle","guest",undefined].includes(guard.gift_report_status);
-    byId("giftIdentity").textContent = !signed ? "" : ownerMode ?
+    byId("giftIdentity").textContent = !signed || !ownerMode ? "" : ownerMode ?
       ("主播身份已验证" + check + (syncError ? "　·　对账等待重试" : "")) :
       ((signHint[room.identity] || "等待核实主播") + "。若送礼 UID 被隐藏，请点桌面顶栏「礼物登录」");
     if (signed && !ownerMode && status === "已连接") {
@@ -584,6 +584,11 @@
       var source = {battery:"平台电池总额",typed:"平台电池总额",unit:"电池单价 × 数量",converted:"按平台实报总额折算",free:"免费礼物"}[r.battery_source];
       var note = r.total_battery_centi != null && r.total_battery_centi > 0 ?
         giftMoney(r.total_battery_centi) + " · " + (source || "") : source;
+      if (r.blind_name) {
+        price = r.unit_battery_centi > 0 ? batteryAmount(r.unit_battery_centi) : "待核对";
+        note = (r.total_battery_centi == null ? "实付待核对" : "平台实付") + " · " +
+          (r.unit_battery_centi > 0 ? "开出 " + batteryAmount(r.unit_battery_centi * r.count) : "开出价值待核对");
+      }
       return "<tr>" + cell("送礼时间", giftClock.format(r.event_time * 1000), r.time_source === "received" ? "按接收时间" : "") +
         cell("送礼用户", r.username, r.user_uid ? "UID " + r.user_uid + (r.key_source === "owner_report" ? " · 主播明细补录" : "") : "UID 未提供 · 暂不抽奖") +
         cell("礼物", r.gift_name, r.blind_name ? "来自 " + r.blind_name : "") +

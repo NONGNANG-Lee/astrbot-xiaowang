@@ -1,5 +1,5 @@
-"""Private deployment overlay example. Keep the copied file local only."""
-OWNER = ""
+"""Copy to private_defaults.py for a local desktop deployment."""
+OWNER = "your_bilibili_uid"
 ROOM = 0
-PLATFORM = ""
-OWNER_NAME = "目标主播"
+OWNER_NAME = "your_streamer_name"
+

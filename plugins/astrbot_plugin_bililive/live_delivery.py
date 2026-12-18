@@ -5,7 +5,7 @@ import hashlib
 import re
 import time
 
-from .runtime_config import PLATFORM as XING
+XING = "default_1xing"
 PREFIX = XING + ":GroupMessage:"
 RETRY_WINDOW = 180
 HISTORY_SIZE = 24

@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from .runtime_config import METRO_DIGEST, PLATFORM, ROOM, STREAMER
+from .private_config import METRO_DIGEST, PLATFORM, ROOM, STREAMER
 
 PREFIX = PLATFORM + ":GroupMessage:"
 COST = 1000  # hundredths of one battery, never yuan
@@ -26,6 +26,10 @@ PAGE_SIZE = 20
 UID = re.compile(r"[1-9][0-9]{0,18}")
 OPENID = re.compile(r"[a-fA-F0-9]{32}")
 CONFIRMED = ("battery", "typed", "unit", "converted")
+RECEIPT_FIELDS = """g.id,g.event_key,g.user_uid,g.username,g.total_battery_centi,g.battery_source,
+    g.event_time,g.received_at,g.blind_name,g.gift_name,g.count,g.unit_battery_centi"""
+BLIND_RESULT = "blind_result"
+BLIND_PENDING = "blind_pending"
 MAX_BALANCE = 10**12
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 
@@ -56,6 +60,19 @@ def batteries(centi):
     return f"{centi // 100}.{centi % 100:02d}".rstrip("0").rstrip(".")
 
 
+def draw_value(row):
+    """Use the receipt total for ordinary gifts, the opened value for paid boxes."""
+    paid, source = row["total_battery_centi"], row["battery_source"]
+    if not row["blind_name"] or source == "free" or paid == 0:
+        return paid, source
+    unit, quantity = row["unit_battery_centi"], row["count"]
+    if (source not in CONFIRMED or type(paid) is not int or paid <= 0
+            or type(unit) is not int or unit <= 0 or type(quantity) is not int or quantity <= 0
+            or unit * quantity > 10**13 or row["gift_name"] == row["blind_name"]):
+        return None, BLIND_PENDING
+    return unit * quantity, BLIND_RESULT
+
+
 def is_metro(openid):
     return bool(OPENID.fullmatch(openid)) and hmac.compare_digest(
         hashlib.sha256(openid.upper().encode("ascii")).hexdigest(), METRO_DIGEST
@@ -84,13 +101,14 @@ class Refused(Exception):
 
 
 @dataclass(frozen=True)
-class GrantTarget:
-    """A server-only snapshot. A page cannot supply the QQ recipient or change its group."""
+class BindingTarget:
+    """Server-only snapshot for admin actions, including same-second rebindings."""
     bili_uid: str
     openid: str
     group_umo: str
     created_at: int
     previous: int
+    revision: int
 
 
 SCHEMA = """
@@ -116,6 +134,14 @@ CREATE TABLE IF NOT EXISTS bili_bindings (
     created_at INTEGER NOT NULL,
     after_receipt INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS binding_releases (
+    id INTEGER PRIMARY KEY,
+    request_key TEXT NOT NULL UNIQUE,
+    bili_uid TEXT NOT NULL REFERENCES bili_accounts,
+    created_at INTEGER NOT NULL,
+    last_event_id INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS releases_by_uid ON binding_releases(bili_uid,id);
 CREATE TABLE IF NOT EXISTS draw_events (
     id INTEGER PRIMARY KEY,
     event_key TEXT UNIQUE NOT NULL,
@@ -138,6 +164,8 @@ CREATE TABLE IF NOT EXISTS draw_events (
 CREATE INDEX IF NOT EXISTS batch_by_uid ON draw_events(bili_uid,id);
 CREATE INDEX IF NOT EXISTS pending_queue ON draw_events(id) WHERE notice='pending';
 CREATE INDEX IF NOT EXISTS sending_queue ON draw_events(id) WHERE notice='sending';
+CREATE INDEX IF NOT EXISTS pending_box_prices ON draw_events(id)
+    WHERE outcome='review' AND source='blind_pending';
 CREATE TABLE IF NOT EXISTS draw_results (
     id INTEGER PRIMARY KEY,
     event_id INTEGER NOT NULL REFERENCES draw_events,
@@ -227,6 +255,7 @@ CREATE TABLE IF NOT EXISTS checkin_cursor (
 
 class LotteryStore:
     def __init__(self, directory):
+        self._box_scan = 0
         root = Path(directory)
         root.mkdir(parents=True, exist_ok=True)
         self.path = root / "bili_lottery.sqlite3"
@@ -235,6 +264,7 @@ class LotteryStore:
             db.executescript(SCHEMA)
             # An interrupted HTTP call may have been accepted. Never submit it twice.
             db.execute("UPDATE draw_events SET notice='uncertain' WHERE notice='sending'")
+            db.execute("UPDATE checkin_events SET notice='uncertain' WHERE notice='sending'")
         self._init_checkin_cursor()
 
     def _init_checkin_cursor(self):
@@ -311,21 +341,68 @@ class LotteryStore:
         return dict(row)
 
     @staticmethod
-    def _grant_target(db, uid):
+    def _binding_target(db, uid):
         row = db.execute("""SELECT b.bili_uid,b.openid,b.group_umo,b.created_at,b.display_name,
                        a.username,a.points_half,COALESCE((SELECT MAX(id) FROM draw_events
-                       WHERE outcome='granted' AND bili_uid=b.bili_uid),0) AS previous
+                       WHERE outcome='granted' AND bili_uid=b.bili_uid),0) AS previous,
+                       COALESCE((SELECT MAX(id) FROM binding_releases WHERE bili_uid=b.bili_uid),0) AS revision
                        FROM bili_bindings b JOIN bili_accounts a USING(bili_uid)
                        WHERE b.bili_uid=?""", (uid,)).fetchone()
         if not row or not valid_origin(row["group_umo"]) or not OPENID.fullmatch(row["openid"]):
-            raise Refused("请先让这位群友在小汪所在的群里绑定 B 站 UID")
-        target = GrantTarget(uid, row["openid"], row["group_umo"], row["created_at"], row["previous"])
+            raise Refused("没有找到有效绑定，请刷新账号列表后核对")
+        target = BindingTarget(uid, row["openid"], row["group_umo"], row["created_at"],
+                               row["previous"], row["revision"])
         return target, row
 
     def prepare_grant(self, uid):
         with self._db() as db:
-            target, row = self._grant_target(db, uid)
+            target, row = self._binding_target(db, uid)
             return target, {k: row[k] for k in ("bili_uid", "username", "display_name", "points_half")}
+
+    @staticmethod
+    def _release_result(db, uid, key):
+        row = db.execute("SELECT bili_uid,created_at FROM binding_releases WHERE request_key=?", (key,)).fetchone()
+        if row and row["bili_uid"] != uid:
+            raise Refused("确认信息与账号不符，请刷新后重试")
+        return {**dict(row), "released": True} if row else None
+
+    def release_status(self, uid, key):
+        with self._db() as db:
+            return self._release_result(db, uid, key)
+
+    def unbind(self, uid, key, target, expires):
+        """Unlink the verified pair only. All funds and history stay on the Bilibili UID."""
+        if (not isinstance(uid, str) or not UID.fullmatch(uid) or not isinstance(key, str)
+                or not re.fullmatch(r"unbind:[a-f0-9]{64}", key)):
+            raise ValueError("invalid unbind")
+        with self._db(True) as db:
+            done = self._release_result(db, uid, key)
+            if done:
+                return done
+            if not target or expires <= time.monotonic():
+                raise Refused("确认已过期，请关闭后重新核对")
+            current, _ = self._binding_target(db, uid)
+            if current != target:
+                raise Refused("绑定或赠送记录有变化，未解除绑定。请刷新后核对")
+            # Both delivery workers must claim a pending row before contacting QQ.
+            # This transaction either cancels that claim or waits for a later confirmation.
+            if db.execute("""SELECT 1 FROM draw_events WHERE bili_uid=? AND notice='sending'
+                    UNION ALL SELECT 1 FROM checkin_events WHERE bili_uid=? AND notice='sending'
+                    LIMIT 1""", (uid, uid)).fetchone():
+                raise Refused("小汪正在发送这个账号的群提醒，请稍后再试")
+            now = int(time.time())
+            db.execute("""UPDATE draw_events SET notice='unbound',notice_at=?
+                          WHERE bili_uid=? AND notice='pending'""", (now, uid))
+            db.execute("""UPDATE checkin_events SET notice='none',notice_at=?
+                          WHERE bili_uid=? AND notice='pending'""", (now, uid))
+            if db.execute("""DELETE FROM bili_bindings WHERE bili_uid=? AND openid=? AND group_umo=?
+                          AND created_at=?""", (uid, target.openid, target.group_umo, target.created_at)).rowcount != 1:
+                raise Refused("绑定已变化，请刷新后核对")
+            # No OpenID or name is copied to the receipt. Its sequence makes an old
+            # confirmation harmless even if the identical pair rebinds immediately.
+            db.execute("""INSERT INTO binding_releases(request_key,bili_uid,created_at,last_event_id)
+                       VALUES(?,?,?,(SELECT COALESCE(MAX(id),0) FROM draw_events))""", (key, uid, now))
+            return self._release_result(db, uid, key)
 
     @staticmethod
     def _grant_result(db, uid, key):
@@ -353,7 +430,7 @@ class LotteryStore:
                 return previous, False
             if not target or expires <= time.monotonic():
                 raise Refused("确认已过期，请重新选择赠送对象")
-            current, _ = self._grant_target(db, uid)
+            current, _ = self._binding_target(db, uid)
             if current != target:
                 raise Refused("绑定或赠送记录有变化，请先核对赠送记录")
             a = self._account(db, uid)
@@ -379,7 +456,7 @@ class LotteryStore:
 
     def adjust(self, actor, *, uid="", target="", half=0):
         if not is_metro(actor.openid):
-            raise Refused("只有管理员的小汪群聊账号可以调整汪汪币")
+            raise Refused("只有 Metro 本人的小汪群聊账号可以调整汪汪币")
         if not actor.message_id or len(actor.message_id) > 512:
             raise Refused("这条消息缺少有效记录号，未改动余额，请重新发送")
         if type(half) is not int or not 0 < abs(half) <= MAX_BALANCE:
@@ -417,8 +494,7 @@ class LotteryStore:
             if cursor and not src.execute("SELECT 1 FROM gift_records WHERE id=? AND event_key=?",
                                            (cursor, key)).fetchone():
                 cursor = 0  # source restored from backup; ledger event keys remain authoritative
-            return src.execute("""SELECT id,event_key,user_uid,username,total_battery_centi,battery_source,
-                    event_time,received_at FROM gift_records
+            return src.execute(f"""SELECT {RECEIPT_FIELDS} FROM gift_records g
                     WHERE streamer_uid=? AND room_id=? AND id>? AND command IN ('SEND_GIFT','SEND_GIFT_V2')
                     ORDER BY id LIMIT ?""", (STREAMER, ROOM, cursor, BATCH)).fetchall()
 
@@ -431,8 +507,7 @@ class LotteryStore:
                 return []
             if serial and not src.execute("SELECT 1 FROM gift_uid_updates WHERE serial=? AND event_key=?",marker).fetchone():
                 serial = 0
-            return src.execute("""SELECT g.id,g.event_key,g.user_uid,g.username,g.total_battery_centi,
-                    g.battery_source,g.event_time,g.received_at,u.serial,u.batch
+            return src.execute(f"""SELECT {RECEIPT_FIELDS},u.serial,u.batch
                     FROM gift_uid_updates u JOIN gift_records g USING(event_key)
                     WHERE u.serial>? AND g.streamer_uid=? AND g.room_id=?
                       AND g.command IN ('SEND_GIFT','SEND_GIFT_V2') ORDER BY u.serial LIMIT 2000""",
@@ -444,13 +519,20 @@ class LotteryStore:
         for r in fixes:
             if not UID.fullmatch(r["user_uid"]):
                 continue
-            old = db.execute("""SELECT id,outcome,centi,event_time,draws,wins,receipt_id,bili_uid
+            old = db.execute("""SELECT id,outcome,centi,event_time,draws,wins,receipt_id,bili_uid,source
                               FROM draw_events WHERE event_key=?""",(r["event_key"],)).fetchone()
+            # Uncredited v2.1 records stored the paid amount. New pending rows
+            # store the opened value. Never re-price an already credited event.
+            expected = r["total_battery_centi"]
+            if old and old["source"] == BLIND_RESULT:
+                expected = draw_value(r)[0]
+            elif old and old["source"] == BLIND_PENDING:
+                expected = None
             if old and (old["outcome"]!="no_uid" or old["draws"] or old["wins"] or old["bili_uid"]
-                        or old["centi"]!=r["total_battery_centi"] or old["event_time"]!=r["event_time"]
+                        or old["centi"]!=expected or old["event_time"]!=r["event_time"]
                         or old["receipt_id"]!=r["id"]):
                 continue
-            initial = r["batch"] == "initial-owner-v1"
+            initial = r["batch"] == "initial-owner-261-v1"
             n = self._apply(db,r,repair_id=old["id"] if old else None,combined=initial)
             if initial and n:
                 e = db.execute("SELECT id,wins,notice FROM draw_events WHERE event_key=?",(r["event_key"],)).fetchone()
@@ -464,13 +546,35 @@ class LotteryStore:
                 db.execute("UPDATE draw_events SET notice='pending' WHERE id=? AND notice='merged'",(leader,))
         db.execute("UPDATE repair_cursor SET serial=?,event_key=?",(fixes[-1]["serial"],fixes[-1]["event_key"]))
 
+    def _completed_boxes(self, db):
+        """Check at most one page of unresolved boxes per poll, using indexed keys."""
+        waiting = db.execute("""SELECT id,receipt_id,event_key,bili_uid,event_time FROM draw_events
+            WHERE outcome='review' AND source='blind_pending' AND id>? ORDER BY id LIMIT ?""",
+            (self._box_scan, BATCH)).fetchall()
+        self._box_scan = waiting[-1]["id"] if len(waiting) == BATCH else 0
+        if not waiting:
+            return []
+        by_key = {old["event_key"]:old for old in waiting}
+        with closing(self._source()) as src:
+            rows = src.execute(f"""SELECT {RECEIPT_FIELDS} FROM gift_records g
+                WHERE g.event_key IN ({','.join('?' for _ in waiting)}) AND g.streamer_uid=? AND g.room_id=?
+                AND g.command IN ('SEND_GIFT','SEND_GIFT_V2') ORDER BY g.id""",(*by_key,STREAMER,ROOM))
+            ready = []
+            for r in rows:
+                old = by_key[r["event_key"]]
+                if (old["receipt_id"] == r["id"] and old["bili_uid"] == r["user_uid"]
+                        and old["event_time"] == r["event_time"] and draw_value(r)[1] == BLIND_RESULT):
+                    ready.append((old["id"],r))
+            return ready
+
     def ingest(self):
         with self._db() as db:
             cursor, key = db.execute("SELECT receipt_id,event_key FROM receipt_cursor").fetchone()
             marker = tuple(db.execute("SELECT serial,event_key FROM repair_cursor").fetchone())
+            completed = self._completed_boxes(db)
         rows = self._next(cursor, key)
         fixes = self._repairs(marker)
-        if not rows and not fixes:
+        if not rows and not fixes and not completed:
             return 0
         with self._db(True) as db:
             if tuple(db.execute("SELECT receipt_id,event_key FROM receipt_cursor").fetchone()) != (cursor, key):
@@ -479,8 +583,13 @@ class LotteryStore:
                 return BATCH
             if fixes:
                 self._repair_batch(db,fixes)
+            for event_id, r in completed:
+                if db.execute("""SELECT 1 FROM draw_events WHERE id=? AND event_key=? AND outcome='review'
+                        AND source='blind_pending' AND centi IS NULL AND draws=0 AND wins=0 AND bili_uid=?""",
+                        (event_id,r["event_key"],r["user_uid"])).fetchone():
+                    self._apply(db,r,repair_id=event_id)
             if not rows:
-                return BATCH if len(fixes)>=2000 else len(fixes)
+                return BATCH if len(fixes)>=2000 else len(fixes) + len(completed)
             count = budget = 0
             for r in rows:
                 if not db.execute("SELECT 1 FROM draw_events WHERE event_key=?", (r["event_key"],)).fetchone():
@@ -585,13 +694,16 @@ class LotteryStore:
                     last_draw_at=?,last_win_at=?,updated_at=? WHERE bili_uid=?""",
                     (str(gift["username"] or "")[:128], balance, CHECKIN_CENTI, rem, n, wins, misses,
                      max(a["last_draw_at"] or 0, stamp) if n else a["last_draw_at"], last_win, now, uid))
+                # A delayed ticket must not notify a new owner of an older receipt.
+                binding = db.execute("""SELECT 1 FROM bili_bindings
+                                     WHERE bili_uid=? AND after_receipt<? AND created_at<=?""",
+                                     (uid, int(gift["id"]), stamp)).fetchone()
                 notice = "none"
                 if n:
-                    notice = "pending" if db.execute("SELECT 1 FROM bili_bindings WHERE bili_uid=?", (uid,)).fetchone() else "unbound"
+                    notice = "pending" if binding else "unbound"
                 db.execute("""UPDATE draw_events SET draws=?,wins=?,added_half=?,balance_half=?,misses=?,
                     remainder_centi=?,notice=? WHERE id=?""", (n, wins, wins * WIN_HALF, balance, misses, rem, notice, draw_event_id))
                 result = "success"
-            binding = db.execute("SELECT openid,group_umo,display_name FROM bili_bindings WHERE bili_uid=?", (uid,)).fetchone()
             notify = "pending" if binding and result == "success" else "none"
             db.execute("""INSERT INTO checkin_events(event_key,gift_receipt_id,bili_uid,checkin_day,created_at,
                 stream_duration,streak,result,notice) VALUES(?,?,?,?,?,?,?,?,?)""",
@@ -617,12 +729,15 @@ class LotteryStore:
 
     def _apply(self, db, r, *, repair_id=None, combined=False):
         now = int(time.time())
-        uid, centi, source = r["user_uid"], r["total_battery_centi"], r["battery_source"]
+        uid = r["user_uid"]
+        centi, source = draw_value(r)
         if not UID.fullmatch(uid):
             outcome = "no_uid"
         elif centi == 0:
             outcome = "free"
-        elif source not in CONFIRMED or type(centi) is not int or centi < 0:
+        elif source == BLIND_PENDING:
+            outcome = "review"
+        elif (source not in CONFIRMED and source != BLIND_RESULT) or type(centi) is not int or centi < 0:
             outcome = "unknown"
         elif centi > 1_000_000 * COST:
             # A corrupt receipt must not fill the system drive. Preserve it for review.
@@ -631,9 +746,11 @@ class LotteryStore:
             outcome = "credited"
         if repair_id is not None:
             receipt = repair_id
-            if db.execute("""UPDATE draw_events SET bili_uid=?,source=?,outcome=?
-                WHERE id=? AND event_key=? AND outcome='no_uid' AND draws=0 AND wins=0 AND bili_uid=''""",
-                (uid,source,outcome,receipt,r["event_key"])).rowcount!=1:
+            if db.execute("""UPDATE draw_events SET bili_uid=?,source=?,centi=?,outcome=?
+                WHERE id=? AND event_key=? AND draws=0 AND wins=0 AND
+                ((outcome='no_uid' AND bili_uid='') OR (outcome='review' AND source='blind_pending'
+                 AND centi IS NULL AND bili_uid=? AND ?='blind_result'))""",
+                (uid,source,centi,outcome,receipt,r["event_key"],uid,source)).rowcount!=1:
                 raise RuntimeError("receipt already processed")
         else:
             receipt = db.execute("""INSERT INTO draw_events
@@ -659,7 +776,10 @@ class LotteryStore:
                                  (uid,)).fetchone()
             if not binding:
                 notice = "unbound"
-            elif combined:
+            elif combined and not db.execute(
+                "SELECT 1 FROM binding_releases WHERE bili_uid=? LIMIT 1", (uid,)
+            ).fetchone():
+                # The one-time historical repair can only notify the original binding.
                 notice = "merged"
             elif r["id"] <= binding["after_receipt"] or min(r["received_at"], r["event_time"]) < binding["created_at"]:
                 notice = "historical"
@@ -721,11 +841,41 @@ class LotteryStore:
                     groups.setdefault(origin, []).append(member)
         return groups
 
+    def _gift_details(self, db, rows):
+        """Read one page of matching original receipts. Never expose order keys."""
+        if not rows:
+            return
+        marks = ",".join("?" for _ in rows)
+        keys = dict(db.execute(f"SELECT event_key,id FROM draw_events WHERE id IN ({marks})",
+                               [item["id"] for item in rows]))
+        by_id = {item["id"]: item for item in rows}
+        try:
+            with closing(self._source()) as src:
+                receipts = src.execute(f"""SELECT event_key,blind_name,gift_name,count,unit_battery_centi,
+                    total_battery_centi FROM gift_records WHERE streamer_uid=? AND room_id=?
+                    AND event_key IN ({marks})""", (STREAMER, ROOM, *keys))
+                for gift in receipts:
+                    item = by_id[keys[gift["event_key"]]]
+                    item.update(gift_name=gift["gift_name"], quantity=gift["count"])
+                    if gift["blind_name"]:
+                        item.update(blind_name=gift["blind_name"], paid_centi=gift["total_battery_centi"],
+                                    opened_unit_centi=gift["unit_battery_centi"],
+                                    legacy_box=item["outcome"] == "credited" and item["source"] != BLIND_RESULT)
+        except (OSError, sqlite3.Error):
+            # The settled amounts remain viewable even while the source is offline.
+            return
+
     def report(self, view="accounts", page=1, query="", status="all", focus="", *, cards=None):
         # SELECT lists deliberately exclude all OpenIDs, group origins and receipt keys.
         label = "COALESCE(current_card(b.group_umo,b.openid),b.display_name)" if cards else "b.display_name"
+        if view in ("grants", "checkins"):
+            event = "t.id" if view == "grants" else "(SELECT id FROM draw_events WHERE event_key=t.event_key)"
+            label = (f"CASE WHEN {event}<=COALESCE((SELECT last_event_id FROM binding_releases "
+                     "WHERE bili_uid=t.bili_uid ORDER BY id DESC LIMIT 1),0) "
+                     f"THEN '原绑定已解除' ELSE {label} END")
         views = {
             "accounts": ("", f"a.bili_uid,a.username,{label} AS display_name,b.created_at AS bound_at,"
+                         "COALESCE((SELECT MAX(id) FROM binding_releases WHERE bili_uid=a.bili_uid),0) AS binding_revision,"
                          "a.points_half,a.total_centi,a.remainder_centi,a.total_draws,a.wins_total,"
                          "a.granted_draws,a.miss_streak,a.last_draw_at,a.last_win_at,"
                          "COALESCE((SELECT streak FROM checkin_days c WHERE c.bili_uid=a.bili_uid),0) AS checkin_streak,"
@@ -786,6 +936,8 @@ class LotteryStore:
             total = db.execute("SELECT COUNT(*)" + tables, args).fetchone()[0]
             rows = [dict(r) for r in db.execute("SELECT " + fields + tables + " ORDER BY " + order +
                                                 " LIMIT ? OFFSET ?", [*args, PAGE_SIZE, (page-1)*PAGE_SIZE])]
+            if view == "gifts":
+                self._gift_details(db, rows)
         if view == "accounts":
             for item in rows:
                 item["next_percent"] = chance(item["miss_streak"]) // 100

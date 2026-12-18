@@ -1,5 +1,5 @@
-# Local-only deployment secrets and identity overlays
+__pycache__/
+*.pyc
 private_defaults.py
-*.dpapi
-state.json
+*.db
 *.sqlite3

@@ -16,9 +16,8 @@ from datetime import datetime, timedelta, timezone
 import aiohttp
 
 from . import gift_identity as identity
-from .gift_identity import OWNER, ROOM
-from .runtime_config import OWNER_NAME
-from .gift_records import _identity, _number, _obj, _text
+from .gift_identity import OWNER, ROOM, OWNER_NAME
+from .gift_records import _identity, _number, _obj, _text, blind_origin
 
 TZ = timezone(timedelta(hours=8))
 REPORT = "https://api.live.bilibili.com/xlive/revenue/v1/giftStream/getReceivedGiftStreamList"
@@ -26,7 +25,7 @@ PAGE = 20
 MAX_PAGES = 80
 INTERVAL = 180
 SETTLE = 120
-HISTORICAL = "initial-owner-261-v1"
+HISTORICAL = "initial-owner-v1"
 
 
 class NotReady(Exception):
@@ -42,6 +41,7 @@ class Receipt:
     uid: str
     name: str
     title: str
+    blind_name: str = ""
 
     @property
     def slot(self):
@@ -82,7 +82,7 @@ def normalize(row, date):
         # The income page can also contain non-gift revenue.
         return None
     name = _text(row.get("uname")) or _text(_obj(info.get("base")).get("name"))
-    return Receipt(stamp,gift,count,gold,str(uid),name,title)
+    return Receipt(stamp,gift,count,gold,str(uid),name,title,blind_origin(row, title))
 
 
 async def fetch_day(client, session, date, start, end):
@@ -194,7 +194,7 @@ def reconcile(store, rows, start, end, *, fill_gaps=False, batch="", now=None):
                 else:
                     missing.append(row)
             if (conflict or any(v<0 for v in available.values()) or
-                    len(existing)>len(received) or len({item.title for item in received})!=1):
+                    len(existing)>len(received) or len({(item.title, item.blind_name) for item in received})!=1):
                 changes["ambiguous"] += len(missing) or 1
                 continue
             owners = [u for u,n in available.items() if n>0]
@@ -223,18 +223,27 @@ def reconcile(store, rows, start, end, *, fill_gaps=False, batch="", now=None):
                     for other in peers[(t+seconds,gift)])):
                 changes["ambiguous"] += 1
                 continue
+            # An income-only row reports the amount paid, not the opened value.
+            # A known box delivery with the same gift and cost is a review signal
+            # only. Never borrow a past item's unit price for a new draw.
+            box = item.blind_name
+            if not box and db.execute("""SELECT 1 FROM gift_records WHERE streamer_uid=? AND room_id=?
+                    AND gift_id=? AND gift_name=? AND blind_name<>'' AND count=? AND total_battery_centi=?
+                    AND unit_battery_centi * count <> total_battery_centi LIMIT 1""",
+                    (OWNER, ROOM, gift, item.title, quantity, centi)).fetchone():
+                box = "疑似盲盒"
             for index in range(len(existing), len(received)):
                 key = _identity(OWNER,ROOM,"owner_report",t,gift,quantity,centi,uid,index)
-                unit = centi//quantity if centi%quantity==0 else None
+                unit = centi//quantity if not box and centi%quantity==0 else None
                 db.execute("""INSERT INTO gift_records
                  (event_key,streamer_uid,streamer_name,room_id,user_uid,username,gift_id,gift_name,
                   count,unit_price_coin,total_coin,coin_type,amount_source,event_time,time_source,
                   received_at,command,key_source,combo_key,blind_name,
                   unit_battery_centi,total_battery_centi,battery_source)
                   VALUES(?,?,?,?,?,?,?,?,?,?,?,'gold','reported',?,'platform',?,'SEND_GIFT_V2',
-                     'owner_report','','',?,?,'converted')""",
-                  (key,OWNER,OWNER_NAME,ROOM,uid,item.name,gift,item.title,quantity,
-                   unit,centi,t,now,unit,centi))
+                     'owner_report','',?,?,?,'converted')""",
+                  (key,OWNER,OWNER_NAME or "本机主播",ROOM,uid,item.name,gift,item.title,quantity,
+                   unit,centi,t,now,box,unit,centi))
                 _mark(db,key,"owner_gap",batch,now)
                 changes["restored"] += 1
     return changes
