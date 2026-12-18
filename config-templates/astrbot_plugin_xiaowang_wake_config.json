@@ -1,0 +1,14 @@
+{
+  "learn_memes": true,
+  "cute_sample_percent": 20,
+  "popular_sample_percent": 60,
+  "send_memes": true,
+  "sticker_only_percent": 10,
+  "after_text_percent": 10,
+  "reply_repeat_minutes": 3,
+  "reply_repeat_limit": 5,
+  "ambient_percent": 5,
+  "cooldown_minutes": 10,
+  "lottery_enabled": true,
+  "checkin_enabled": true
+}

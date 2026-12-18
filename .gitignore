@@ -1,0 +1,22 @@
+# Runtime data and credentials
+private_defaults.py
+*.dpapi
+*.sqlite3
+state.json
+*.db
+*.db-*
+.env
+
+# Python and local tooling
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.venv/
+
+# Desktop data and backups
+attachments/
+knowledge_base/
+plugin_data/
+backups/
+config_backups/

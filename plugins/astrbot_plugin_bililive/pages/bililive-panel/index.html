@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>B站订阅助手</title>
+<link rel="icon" type="image/svg+xml" href="./logo.svg">
+<!--
+  显式声明桥接 SDK：AstrBot 会把这个 src 重写成带 asset_token 的真实地址。
+  整个页面里除这一处外不要再出现那个脚本地址（连注释都不行）。
+-->
+<script src="/api/plugin/page/bridge-sdk.js"></script>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <h1>B站订阅助手</h1>
+    <span class="pill" id="runPill">加载中…</span>
+    <span class="spacer"></span>
+    <button id="btnReload">刷新</button>
+  </div>
+
+  <div class="stats" id="stats"></div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <div class="tabs">
+        <button class="tab on" id="tabLive">开播订阅</button>
+        <button class="tab" id="tabDynamic">动态订阅</button>
+      </div>
+      <div class="row">
+        <button id="btnAddSub">新增 UP 主</button>
+        <button id="btnSaveSubs" class="primary">保存订阅</button>
+      </div>
+    </div>
+    <p class="hint" id="subHint">
+      一行一个 UP 主，后面挂它要推的群。保存后与群里 /订阅、/退订 命令改的是同一份配置。
+    </p>
+    <div id="commentWatchSettings" hidden>
+      <div class="row">
+        <label for="commentWatchHours">置顶评论盯梢时长（小时）</label>
+        <input id="commentWatchHours" type="number" min="1" max="72" step="1" value="2" disabled style="width:100px">
+        <button id="btnSaveCommentWatch" disabled>保存时长</button>
+      </div>
+      <p class="hint">此处设置默认盯梢名单，「UP 主提醒」中为各群单独设置的选择优先。所有主播共用盯梢时长，范围 1–72 小时，从发现视频时开始计时。</p>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr>
+          <th style="width:160px">UP 主 UID</th><th>推送群</th>
+          <th style="width:80px">群数</th>
+          <th style="width:110px" id="subThWatch">盯置顶评论</th>
+          <th class="acts">操作</th>
+        </tr></thead>
+        <tbody id="subBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card creator-card">
+    <div class="creator-top">
+      <div>
+        <h2>按 UP 主设置提醒</h2>
+        <p class="hint">先选 UP 主，再选接收群。每次保存只影响这一位 UP 主在这个群的提醒。</p>
+      </div>
+      <button id="creatorAdd" class="primary">＋ 新增 UP 主</button>
+    </div>
+    <div class="notify-wrap" id="notifyBody">
+      <div class="creator-layout">
+        <aside class="creator-side">
+          <input id="creatorSearch" type="text" autocomplete="off" placeholder="搜索昵称或 UID" aria-label="搜索昵称或 UID">
+          <div id="creatorList" aria-label="UP 主列表"></div>
+        </aside>
+        <div id="creatorEditor"></div>
+      </div>
+    </div>
+    <p class="hint" id="atAllHelp">关闭接收后，该类提醒和 @全体都会停止。提及全体需要 QQ 权限和剩余额度。静音时段、全群暂停和全局设置仍然有效。</p>
+    <details class="master-gates" id="groupGates">
+      <summary>全群暂停与恢复</summary>
+      <p class="hint">这里的改动会立即影响群内所有 UP 主。只想改一位主播时，请使用上方的提醒设置。</p>
+      <div id="gateRows"></div>
+    </details>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <h2>诊断</h2>
+      <div class="row">
+        <span class="hint" id="diagHint"></span>
+        <button id="btnDedupe">整理重复与失效写法</button>
+      </div>
+    </div>
+    <div class="list" id="diag"></div>
+    <p class="hint">
+      点「整理重复与失效写法」会做两件事并立刻写回配置：
+      <b>①</b> 把前缀不是已加载平台实例的写法改写到同类型实例上（例如配置里填了 <code>aiocqhttp</code>
+      但实际实例叫 <code>napcat</code>，这种写法发不出去）；
+      <b>②</b> 同一个群号有多种写法时只留一个（优先留能发出去的）。不会动别的订阅。
+    </p>
+  </div>
+  <div class="card">
+    <h2>输出屏蔽</h2>
+    <div class="field">
+      <label for="outputBlockKeywords">输出屏蔽关键词</label>
+      <textarea id="outputBlockKeywords" rows="6" spellcheck="false" aria-describedby="outputFilterHelp" placeholder="每行一个关键词，例如：无限" disabled></textarea>
+      <p class="hint" id="outputFilterHelp">每行一个，默认屏蔽「无限」。检查 UP 名称、标题、正文及通知文字；命中任意关键词时，整条内容、附图和 @全体 都不发送。保存后立即生效；清空并保存可关闭屏蔽。</p>
+    </div>
+    <div class="row">
+      <button id="btnSaveOutputFilter" class="primary" disabled>保存屏蔽清单</button>
+      <span class="hint" id="outputFilterStatus" role="status"></span>
+    </div>
+  </div>
+  <div class="card gift-panel">
+    <div class="gift-top">
+      <div>
+        <h2>小汪的直播礼物记录</h2>
+        <div class="hint" id="giftConnection" role="status">正在获取直播间状态…</div>
+        <div class="hint" id="giftIdentity" role="status"></div>
+      </div>
+      <span class="pill" id="giftPill">连接中</span>
+    </div>
+    <form class="gift-filter" id="giftFilter">
+      <label>主播<select id="giftAnchor"></select></label>
+      <label>送礼用户 UID<input type="text" id="giftUser" inputmode="numeric" autocomplete="off" maxlength="19" placeholder="全部用户"></label>
+      <label>开始日期<input type="date" id="giftStart" min="2000-01-01" max="2099-12-31"></label>
+      <label>结束日期<input type="date" id="giftEnd" min="2000-01-01" max="2099-12-31"></label>
+      <div class="row">
+        <button type="submit" class="primary" id="giftSearch">查询</button>
+        <button type="button" id="giftClear">重置</button>
+      </div>
+    </form>
+    <div id="giftTotals" class="gift-totals" aria-live="polite"></div>
+    <p class="hint" id="giftScope"></p>
+    <div class="table-wrap" id="giftTable">
+      <table>
+        <thead><tr><th>送礼时间 · 北京时间</th><th>送礼用户 / UID</th><th>礼物</th><th>数量</th><th>标示单价</th><th>合计</th></tr></thead>
+        <tbody id="giftRows"></tbody>
+      </table>
+    </div>
+    <div class="gift-bottom">
+      <span class="hint" id="giftPage" role="status"></span>
+      <div class="row"><button id="giftPrev" disabled>上一页</button><button id="giftNext" disabled>下一页</button></div>
+    </div>
+    <details class="gift-notes">
+      <summary>金额与记录范围</summary>
+      <p>仅记录指定直播间在线连接期间收到的礼物。连击汇总只供核对，大航海和醒目留言不计入此表。断线时可能漏记，不补历史数据。</p>
+      <p>10 电池约合 1 元。优先采用平台给出的电池总额，旧版实报金额按 100 个内部单位折合 1 电池。折扣或盲盒可能使单价与合计不同。免费、估算、金额不明或缺少送礼 UID 的记录不参与抽奖。这里显示的是礼物价值，主播实际收入另计。</p>
+      <p>时间默认取送礼时间，缺失时注明接收时间。B 站隐藏的身份不推测。明细保存在本机，群里不会收到送礼名单。</p>
+    </details>
+  </div>
+</div>
+
+<div class="modal-mask" id="subMask" hidden>
+  <div class="modal">
+    <h2 id="subTitle">新增 UP 主</h2>
+    <div class="field">
+      <label for="subUid">UP 主 UID（纯数字，可从空间链接 space.bilibili.com/<b>UID</b> 取）</label>
+      <input type="text" id="subUid" placeholder="例：111111111">
+    </div>
+    <div class="row">
+      <div class="field grow">
+        <label for="subSearch">搜索群名 / 群号</label>
+        <input type="text" id="subSearch" placeholder="例：魔兽 或 339466990">
+      </div>
+      <button id="btnSubRefresh">刷新群列表</button>
+    </div>
+    <p class="hint">在「UP 主提醒」里可直接选择只收开播或只收动态，分别设置接收类型和 @全体成员。</p>
+    <div class="pick-list" id="subGroups"></div>
+    <div class="modal-foot">
+      <span class="hint" id="subErr" style="margin-right:auto"></span>
+      <button id="btnSubOk" class="primary">确定</button>
+      <button id="subCancel">取消</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<div class="modal-mask" id="modalMask" hidden>
+  <div class="modal">
+    <h2 id="modalTitle"></h2>
+    <p id="modalMsg" style="white-space:pre-line;color:var(--muted,#9aa)"></p>
+    <input id="modalInput" type="text" hidden
+      style="width:100%;box-sizing:border-box;padding:6px 8px;margin-top:6px">
+    <div class="modal-foot">
+      <button class="primary" id="modalOk">确定</button>
+      <button id="modalCancel">取消</button>
+    </div>
+  </div>
+</div>
+<script src="./shell.js?v=2.6.0"></script>
+<script src="./app.js?v=2.6.0"></script>
+</body>
+</html>

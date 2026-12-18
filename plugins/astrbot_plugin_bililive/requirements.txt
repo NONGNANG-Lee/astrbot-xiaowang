@@ -1,0 +1,4 @@
+aiohttp>=3.8.0
+protobuf>=4.25
+qrcode>=7.4.0
+Pillow>=10.0.0

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>小汪知识溯源</title>
+  <script src="/api/plugin/page/bridge-sdk.js"></script>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --paper:#fff; --line:#dae2ea; --fg:#182e40; --dim:#576978;
+      --action:#076b61; --muted:#eef5f6; --wash:#e9f6f3;
+    }
+    @media (prefers-color-scheme:dark) {
+      :root { --paper:#17212d; --line:#384554; --fg:#e3ecf3; --dim:#aebdcc;
+        --action:#83ded0; --muted:#222f3e; --wash:#193936 }
+    }
+    * { box-sizing:border-box }
+    body { margin:0; background:var(--paper); color:var(--fg); font:15px/1.65 system-ui,"Microsoft YaHei",sans-serif }
+    main { margin:auto; padding:clamp(16px,4vw,40px); max-width:1090px }
+    h1,h2,p { margin:0 }
+    h1 { font-size:24px; letter-spacing:.02em }
+    h2 { font-size:17px; font-weight:650; overflow-wrap:anywhere }
+    header,.row,footer { display:flex; align-items:center; flex-wrap:wrap; gap:10px; justify-content:space-between }
+    .dim,time,label,summary,small,footer { font-size:13px; color:var(--dim) }
+    form { display:grid; grid-template-columns:minmax(230px,2fr) minmax(250px,3fr) auto;
+      gap:12px; align-items:end; padding:22px 0 14px }
+    button,select,input { min-height:39px; padding:7px 12px; border:1px solid var(--line);
+      background:var(--paper); color:var(--fg); border-radius:8px; font:inherit; font-size:14px }
+    input,select { width:100%; margin-top:5px }
+    select,button,summary { cursor:pointer }
+    button:hover,button:focus-visible,input:focus,select:focus { border-color:var(--action) }
+    button:disabled { opacity:.48; cursor:default }
+    button[type=submit] { color:white; background:#087568; font-weight:600; border-color:transparent; padding-inline:21px }
+    article { padding:19px 0; border-top:1px solid var(--line); overflow-wrap:anywhere }
+    article p { margin:6px 0 12px; white-space:pre-wrap }
+    article small { display:inline-block; background:var(--muted); border-radius:6px; padding:3px 9px }
+    summary { width:fit-content; color:var(--action); font-weight:600 }
+    details[open] { background:var(--wash); border-radius:9px; padding:10px 14px }
+    .person { margin-top:8px; display:grid; gap:2px }
+    code { font:14px/1.6 ui-monospace,Consolas,monospace; user-select:all; overflow-wrap:anywhere }
+    #state { margin:0 0 10px }
+    footer { border-top:1px solid var(--line); padding-top:13px }
+    footer[hidden] { display:none }
+    .note { margin-top:24px; border-left:3px solid var(--line); padding-left:12px }
+    @media(max-width:690px) { form { grid-template-columns:1fr auto } label:first-child { grid-column:1/-1 } }
+  </style>
+</head>
+<body>
+  <main>
+    <header><h1>小汪知识溯源</h1><button id="refresh" type="button">刷新</button></header>
+    <form id="search" autocomplete="off">
+      <label>群知识库<select id="group" aria-label="群知识库"></select></label>
+      <label>查询来源<input id="query" type="search" maxlength="200" placeholder="关键词、成员 OpenID 或 #记录号"></label>
+      <button type="submit">查询</button>
+    </form>
+    <p id="state" role="status" class="dim">正在读取知识库…</p>
+    <section id="items" aria-label="知识及来源"></section>
+    <footer id="pager" hidden><button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button></footer>
+    <p class="note dim">提供者 ID 是 QQ 官方机器人收到的群成员 OpenID，与数字 QQ 号不同。记录号对应 AstrBot 的群消息历史，历史清理后原文可能已不可查。旧知识没有记录来源时会保留原样。</p>
+  </main>
+  <script src="./sources.js"></script>
+</body>
+</html>

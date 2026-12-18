@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>小汪表情包</title>
+  <script src="/api/plugin/page/bridge-sdk.js"></script>
+  <style>
+    :root { color-scheme:light; --paper:#fff; --ink:#202937; --sub:#586678; --border:#dce3eb;
+      --soft:#f4f7fa; --wash:#e4f5f1; --accent:#116856; --warn:#ac422e; }
+    @media(prefers-color-scheme:dark) {
+      :root { color-scheme:dark; --paper:#171d29; --ink:#e5ecf7; --sub:#aebace; --border:#344051;
+        --soft:#222b3a; --wash:#153934; --accent:#84e2c5; --warn:#ffaf96; }
+    }
+    *{box-sizing:border-box}
+    body { margin:0; color:var(--ink); background:var(--paper); font:15px/1.65 system-ui,"Microsoft YaHei",sans-serif }
+    main { margin:auto; padding:clamp(16px,3vw,36px); max-width:1160px }
+    h1,h2,p { margin:0 }
+    h1 { font-size:25px; letter-spacing:.02em }
+    h2 { font-size:16px; font-weight:600 }
+    header,.flex,nav,.tags,.actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+    header,nav,.actions { justify-content:space-between }
+    nav { margin:18px 0 12px }
+    .sub,label,summary,small { font-size:13px; color:var(--sub) }
+    select,button,input { background:var(--paper); color:var(--ink); border:1px solid var(--border);
+      border-radius:9px; font:inherit; font-size:14px; min-height:38px; padding:7px 12px; max-width:100% }
+    select,button,summary { cursor:pointer }
+    button:hover,input:focus,select:focus { border-color:var(--accent) }
+    button:disabled { opacity:.45; cursor:default }
+    #group { min-width:min(290px,100%) }
+    #search { flex:1; min-width:min(190px,100%) }
+    .filter { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin:24px 0 14px }
+    #modes { color:var(--accent); background:var(--wash); border-radius:8px; padding:4px 10px; font-size:13px }
+    #storage { padding:0 2px 12px; font-variant-numeric:tabular-nums; text-wrap:pretty }
+    details { border:1px solid var(--border); border-radius:10px; padding:11px 15px }
+    summary { color:var(--ink); font-weight:500 }
+    details p { padding-top:9px }
+    #list { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(222px,100%),1fr)); gap:16px }
+    article { border:1px solid var(--border); border-radius:13px; overflow:hidden; display:flex; flex-direction:column }
+    .picture { background:var(--soft); display:grid; place-items:center; height:165px; position:relative }
+    img { display:block; width:auto; height:auto; max-width:144px; max-height:144px; border-radius:6px }
+    .badge { position:absolute; top:9px; left:10px; background:var(--paper); color:var(--accent); border-radius:5px;
+      padding:2px 8px; font-size:12px; border:1px solid var(--border) }
+    .copy { padding:14px; flex:1; overflow-wrap:anywhere }
+    .tags { margin-top:11px; gap:5px }
+    .tags span { padding:2px 8px; background:var(--wash); color:var(--accent); font-size:12px; border-radius:5px }
+    .actions { padding:0 14px 12px; gap:4px }
+    .danger { color:var(--warn); border-color:transparent; font-size:13px; padding:4px; min-height:32px }
+    .danger:hover { border-color:var(--warn) }
+    #empty { padding:44px 18px; background:var(--soft); text-align:center; border-radius:14px }
+    #empty p { max-width:440px; margin:8px auto 0 }
+    svg { width:88px; height:82px; display:block; margin:0 auto 10px }
+    dialog { color:var(--ink); background:var(--paper); width:min(410px,90vw); padding:22px; border:1px solid var(--border); border-radius:16px }
+    dialog::backdrop { background:#0713207a }
+    dialog p { margin:12px 0 20px }
+    dialog .flex { justify-content:flex-end }
+    #confirm { background:#9e3d2a; color:white; border-color:transparent }
+    .foot { margin:18px 0 0 }
+    @media(max-width:540px){.filter>* {width:100%} .filter{gap:8px} header{gap:6px} h1{font-size:22px}}
+  </style>
+</head>
+<body>
+  <main>
+    <header><div class="flex"><h1>小汪表情包</h1><span id="modes" hidden></span></div><button id="refresh" type="button">刷新</button></header>
+    <div class="filter">
+      <select aria-label="群知识库" id="group" disabled><option>正在读取群列表…</option></select>
+      <input type="search" placeholder="搜索含义或场景，如庆祝、晚安" aria-label="搜索含义或场景" maxlength="80" id="search" autocomplete="off">
+    </div>
+    <p class="sub" id="storage" aria-live="polite" hidden></p>
+    <details>
+      <summary>识图、收录和发图均不限每日次数 · 查看用法与规则</summary>
+      <p class="sub">在群里说「小汪发表情包」「小汪发第 1 张表情包」或「小汪发个可爱的表情包」。说「小汪表情包库存」可查当前数量和前 3 张，编号按本页未筛选时的顺序排列。</p>
+      <p class="sub">附上或引用一张图片说「小汪学这张」，也可以说「小汪学个表情包」后在 1 分钟内单独发图。指定学习跳过抽签、出现次数和可爱度要求，通过图片检查后收录。同群最近的候选图仅在内存短暂保留，最多 2 分钟，方便引用或说「小汪学刚才那张」。</p>
+      <p id="learn" class="sub"></p>
+      <p id="send" class="sub"></p>
+      <p class="sub">各群独立使用。可在「插件 → 小汪群聊唤醒与接话 → 配置」里修改发图概率、同图统计时长和次数上限，以及主动发图间隔。</p>
+    </details>
+    <nav><h2 id="status" role="status">正在读取表情…</h2><span class="sub">仅显示已收录的图片</span></nav>
+    <div id="empty" hidden>
+      <svg viewBox="0 0 100 90" aria-hidden="true" fill="none" stroke="#6b492c" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M14 58C14 28 28 15 50 15C72 15 86 28 86 58C86 74 69 80 50 80C31 80 14 74 14 58Z" fill="#f5ca85"/>
+        <path d="M31 20Q16 1 10 21L5 45Q5 54 16 51L30 29M69 20Q84 1 90 21L95 45Q95 54 84 51L70 29" fill="#bf7845"/>
+        <path d="M23 59Q23 45 39 48Q50 33 61 48Q77 45 77 59Q76 78 50 78Q24 78 23 59" fill="#fff4da" stroke="none"/>
+        <path d="M28 41Q32 35 36 41M64 41Q68 35 72 41M41 59Q46 64 50 58Q55 64 59 59"/>
+        <path d="M45 51Q50 48 55 51Q54 56 50 56Q46 56 45 51Z" fill="#6b492c"/>
+        <path d="M22 49L30 48M70 48L78 49" stroke="#e99c78" stroke-width="5"/>
+      </svg>
+      <h2 id="emptyTitle"></h2><p class="sub" id="emptyText"></p>
+    </div>
+    <section id="list" aria-label="本群已收录表情"></section>
+    <p class="sub foot" id="foot"></p>
+    <dialog id="remove">
+      <h2>从本群移除这张表情？</h2>
+      <p class="sub">会删除本群保存的图片和含义，仅保留排除用的指纹，避免小汪再收录这张图。其他群不受影响。</p>
+      <div class="flex"><button id="cancel">取消</button><button id="confirm">移除并停止收录</button></div>
+    </dialog>
+  </main>
+  <script src="./memes.js?v=1.8.8"></script>
+</body>
+</html>

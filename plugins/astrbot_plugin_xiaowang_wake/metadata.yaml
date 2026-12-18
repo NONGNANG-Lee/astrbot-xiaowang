@@ -1,0 +1,22 @@
+name: astrbot_plugin_xiaowang_wake
+display_name: 小汪群聊唤醒与接话
+desc: 仅服务小汪。支持 B 站 UID 绑定、礼物抽奖、汪汪币查询和人气票每日打卡。识别群名片与最近 20 条群聊发言人，按群学习知识并记录来源。保留表情包、识图和 1 分钟接话。Astra 单次生成 10 秒未完成时切换至可用的 DeepSeek 备选。
+author: local
+version: 2.1.0
+astrbot_version: ">=4.30.0"
+views:
+  - name: lottery
+    title: 汪汪币账本
+    description: 查看 B 站绑定、汪汪币余额、抽奖进度、每日打卡和调账记录，向已绑定群友赠送 1 抽或 10 抽
+    target: plugin_page
+  - name: sources
+    title: 小汪知识溯源
+    description: 按群查阅知识、提供者的 QQ 群成员 OpenID 和来源消息记录号
+    target: plugin_page
+  - name: memes
+    title: 小汪表情包
+    description: 按群管理小汪收录的表情、含义和适用场景
+    target: plugin_page
+tags:
+  - 群聊
+  - 唤醒

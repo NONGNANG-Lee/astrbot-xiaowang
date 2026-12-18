@@ -1,0 +1,5 @@
+"""Private deployment overlay example. Keep the copied file local only."""
+OWNER = ""
+ROOM = 0
+PLATFORM = ""
+OWNER_NAME = "目标主播"

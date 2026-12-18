@@ -1,0 +1,10 @@
+"""Private deployment overlay example.
+
+Copy to private_defaults.py locally and fill the values. Keep that file out of
+version control. The values can also be supplied with environment variables.
+"""
+XIAOWANG_PLATFORM_ID = ""
+XIAOWANG_STREAMER_UID = ""
+XIAOWANG_ROOM_ID = 0
+# SHA-256 of the authorized QQ Official OpenID, uppercased before hashing.
+XIAOWANG_ADMIN_DIGEST = ""

@@ -1,0 +1,4 @@
+private_defaults.py
+*.dpapi
+state.json
+*.sqlite3

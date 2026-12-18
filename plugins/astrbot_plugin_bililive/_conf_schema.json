@@ -1,0 +1,213 @@
+{
+  "output_block_keywords": {
+    "description": "输出屏蔽关键词（每项一个，命中任意关键词就不发送）",
+    "type": "list",
+    "items": {"type": "string"},
+    "default": ["无限"],
+    "hint": "也可在插件 Web 面板「插件设置 → 输出屏蔽」中维护，每行一个，保存立即生效。按字面包含匹配，区分英文大小写；默认屏蔽含「无限」的文本。适用于直播、动态、置顶评论推送和手动回复，检查名称、标题、正文及最终模板文本，命中时连同附图和@全体一起跳过。清空列表关闭屏蔽，空白项和重复项自动忽略。"
+  },
+  "subscriptions": {
+    "description": "订阅列表（每行一个UP主）",
+    "type": "list",
+    "items": {"type": "string"},
+    "default": [],
+    "hint": "格式: UID=目标[,目标...]。推荐直接在插件面板里用「UP 主 × 群」矩阵勾选（会自动写成这个格式）。每个『目标』有三种写法(短的优先): ①裸群号 777777777 (按下面『默认平台』补全); ②平台id:群号 napcat:777777777 (推荐，可多平台混用); ③完整 napcat:GroupMessage:777777777。小汪的开播、关播、上舰和续舰可在「UP 主提醒」里分别设置 @全体成员。其他平台保留旧写法 @all 和 | at_all，按 UP 主设置的分项开关优先。以 # 开头的行是注释，格式错误的行会被忽略并在日志、/开播监测状态 与插件面板里提示。也可在群里用 /订阅 <UID> 直接把当前群加进来。"
+  },
+  "dynamic_subscriptions": {
+    "description": "动态订阅列表（每行一个UP主）",
+    "type": "list",
+    "items": {"type": "string"},
+    "default": [],
+    "hint": "推送该UP主的B站空间动态（投稿视频/图文/专栏/转发/音频/纯文字），写法与『订阅列表』完全一致: UID=目标[,目标...]，在「UP 主提醒」里可以给动态、置顶评论分别设置 @全体成员，还可按动态类型单独设置。与『订阅列表』互相独立，可只订动态不订开播。注意动态接口风控较严，建议配 bilibili_cookie；也可在群里用 /动态订阅 <UID> 直接把当前群加进来。"
+  },
+  "creator_notifications": {
+    "description": "分 UP 主提醒（由订阅助手面板维护）",
+    "type": "dict",
+    "default": {},
+    "invisible": true,
+    "hint": "在订阅助手的「UP 主提醒」中设置每位 UP 主在各群的接收类型和 @全体成员。"
+  },
+  "default_platform": {
+    "description": "裸群号归属的平台id（可留空自动探测）",
+    "type": "string",
+    "default": "",
+    "hint": "订阅列表里填『裸群号』时补全到哪个平台。注意填的是平台『实例id』(在 配置→消息平台 里看，如 napcat、default_666666666)，不是类型(aiocqhttp/qq_official)。留空则自动用第一个已加载的平台，实际生效值可用 /开播监测状态 查看。想推多个平台请用『平台id:群号』写法逐个写明。"
+  },
+  "check_interval": {
+    "description": "监控检查间隔（秒）",
+    "type": "int",
+    "default": 60,
+    "hint": "检查UP主直播状态的间隔。实际生效范围钳制在 30-600 秒，太频繁易被B站限流。"
+  },
+  "max_monitors": {
+    "description": "最大监控UP主数量",
+    "type": "int",
+    "default": 50,
+    "hint": "限制订阅的UP主总数，避免API请求过于频繁。"
+  },
+  "enable_notifications": {
+    "description": "启用开播通知（全局总开关）",
+    "type": "bool",
+    "default": true,
+    "hint": "全局总开关，关闭后所有群的开播/关播通知都不发送。单群的开/关在群里用 /开启通知 /关闭通知 控制（仅管理员）。"
+  },
+  "enable_end_notifications": {
+    "description": "启用关播通知（全局总开关）",
+    "type": "bool",
+    "default": true,
+    "hint": "全局总开关，仅控制关播(结束直播)通知；需在『启用开播通知』开启的前提下生效。单群的开/关在群里用 /开启关播通知 /关闭关播通知 控制。"
+  },
+  "enable_guard_notifications": {
+    "description": "上舰实时提醒（仅小汪）",
+    "type": "bool",
+    "default": true,
+    "hint": "沿用小汪的开播订阅群，接收舰长、提督、总督的开通及续费。遵守总开关、按群开关、静音时段和关键词屏蔽。默认发送普通文字，需要 @全体时请在「UP 主提醒」里为上舰和续舰分别开启。可在助手面板的「UP 主提醒」中单独关闭。"
+  },
+  "enable_gift_recording": {
+    "description": "小汪 · 记录直播礼物",
+    "type": "bool",
+    "default": false,
+    "hint": "按下方主播 UID 独立监听，静音时也记录。送礼明细仅保存在本机，打开 B 站订阅助手的「礼物记录」查看。关闭后保留历史记录。"
+  },
+  "gift_record_uids": {
+    "description": "小汪 · 记录礼物的主播 UID",
+    "type": "list",
+    "items": {"type": "string"},
+    "default": [],
+    "hint": "每项填写一个主播的数字 UID，留空时不监听礼物。独立于开播订阅，不会自动添加其他主播的直播间。"
+  },
+  "guard_notify_template": {
+    "description": "上舰通知模板",
+    "type": "string",
+    "default": "⚓ {username} 在 {uname} 的直播间{action}啦（{level}），谢谢支持汪～",
+    "hint": "{username} 为观众公开昵称，{uname} 为主播，{level} 为舰长、提督或总督，{action} 为上舰、首次上舰、续舰或自动续舰，{num} 为数量，{room_id} 为直播间号。未明确说明首次或续费时统一写上舰。"
+  },
+  "send_cover": {
+    "description": "推送附带直播封面图",
+    "type": "bool",
+    "default": true,
+    "hint": "开启后开播/关播通知自动附带封面图；关闭则只发文字。手动 /检查直播 查询不受此项控制。"
+  },
+  "quiet_hours": {
+    "description": "静音时段（可选）",
+    "type": "string",
+    "default": "",
+    "hint": "格式 HH:MM-HH:MM，如 23:00-08:00（支持跨零点）。该时段暂停检查与推送，期间开播/关播不再单独提醒；时段结束后按状态差异补推（仍在播的补一条开播）。留空关闭。"
+  },
+  "admin_ids": {
+    "description": "管理员QQ号列表",
+    "type": "list",
+    "items": {"type": "string"},
+    "default": [],
+    "hint": "插件管理员（填QQ号，可多个）。用于: ①群里 /开启通知 /关闭通知 等命令鉴权; ②B站Cookie失效时私聊提醒; ③私聊扫码登录鉴权。留空则命令回退用 AstrBot 全局管理员判定、Cookie提醒退回运行期间记录的私聊。"
+  },
+  "bilibili_cookie": {
+    "description": "B站Cookie（可选）",
+    "type": "string",
+    "default": "",
+    "hint": "填入B站登录Cookie可获得更高API限额，减少被限流。留空则匿名请求。也可管理员私聊Bot发『b站登录』扫码自动获取。"
+  },
+  "enable_danmaku_feedback": {
+    "description": "小汪 · 中奖和打卡同步到直播间弹幕",
+    "type": "bool",
+    "default": false,
+    "hint": "需要包含 SESSDATA 和 bili_jct 的主播登录 Cookie。开启后只发送小汪账本产生的中奖和打卡正反馈，失败不会影响群聊、礼物监听或抽奖。"
+  },
+  "danmaku_feedback_interval": {
+    "description": "直播间弹幕最短发送间隔（秒）",
+    "type": "int",
+    "default": 8,
+    "hint": "用于合并高峰期的打卡和中奖反馈，实际范围 3 至 60 秒。"
+  },
+  "live_notify_template": {
+    "description": "开播通知模板",
+    "type": "string",
+    "default": "🔴 {uname} 开播啦！\n📺 直播标题: {title}\n🔗 直播间: https://live.bilibili.com/{room_id}",
+    "hint": "占位符: {uname} UP主名称, {title} 直播标题, {room_id} 直播间号。写错占位符不影响推送（原样保留），花括号不配对时按原文发送。封面图会自动附带，无需在模板里写。"
+  },
+  "end_notify_template": {
+    "description": "关播通知模板",
+    "type": "string",
+    "default": "⚫ {uname} 已结束直播",
+    "hint": "占位符: {uname} UP主名称, {room_id} 直播间号。"
+  },
+  "dynamic_check_interval": {
+    "description": "动态检查间隔（秒）",
+    "type": "int",
+    "default": 45,
+    "hint": "检查UP主动态的间隔。实际生效范围钳制在 30-600 秒；动态接口风控比开播状态接口严格得多，单UP之间还会自动拉开 2 秒节奏、被限流时自动退避（最多拉长到 900 秒）。UP多时建议 120 秒以上。"
+  },
+  "dynamic_notify_template": {
+    "description": "动态通知模板",
+    "type": "string",
+    "default": "📢 {uname} {action}\n{title}\n🔗 {url}",
+    "hint": "占位符: {uname} UP主名称, {action} 动作(如『投稿了视频』『发布了图文动态』), {title} 标题, {text} 正文, {url} 动态落地页。写错占位符不影响推送（原样保留）。图片会自动附带(最多3张)，无需在模板里写。"
+  },
+  "dyn_notify_video": {
+    "description": "推送·投稿视频",
+    "type": "bool",
+    "default": true,
+    "hint": "UP主投稿视频/合集时通知，附封面图。"
+  },
+  "dyn_notify_draw": {
+    "description": "推送·图文动态",
+    "type": "bool",
+    "default": true,
+    "hint": "UP主发布图文/相簿动态时通知，最多带3张图。"
+  },
+  "dyn_notify_article": {
+    "description": "推送·专栏文章",
+    "type": "bool",
+    "default": true,
+    "hint": "UP主投稿专栏文章时通知。"
+  },
+  "dyn_notify_word": {
+    "description": "推送·纯文字动态",
+    "type": "bool",
+    "default": true,
+    "hint": "UP主发布纯文字动态时通知。"
+  },
+  "dyn_notify_forward": {
+    "description": "推送·转发动态",
+    "type": "bool",
+    "default": true,
+    "hint": "UP主转发别人动态时通知；原动态已被删除会标注『已删除或不可见』。"
+  },
+  "dyn_notify_live": {
+    "description": "推送·动态里的直播卡片（通常留关）",
+    "type": "bool",
+    "default": false,
+    "hint": "动态专区里的『正在直播』卡片。『订阅列表』的开播监测更及时，两处都开容易重复通知，默认关闭。"
+  },
+  "dyn_notify_music": {
+    "description": "推送·音频",
+    "type": "bool",
+    "default": true,
+    "hint": "UP主投稿音频时通知。"
+  },
+  "dyn_notify_other": {
+    "description": "推送·其他类型动态",
+    "type": "bool",
+    "default": false,
+    "hint": "投票、播单等归类外的动态。遇到新类型不想漏可以打开。"
+  },
+  "comment_watch_uids": {
+    "description": "置顶评论默认盯梢名单",
+    "type": "list",
+    "items": {"type": "string"},
+    "default": [],
+    "hint": "填 UP 主 UID（纯数字，可多个）。这些 UP 投稿视频后，插件会持续盯它的评论区，等 UP 自己发布并置顶的评论出现时补推一条（关键攻略常放在置顶评论里，且晚于视频发布）。留空时默认不盯梢。面板「UP 主提醒」里单独开启的群仍会接收置顶评论。评论接口风控较严，只对确有此习惯的 UP 开启。需要该 UP 已在『动态订阅列表』里且开启了本群动态通知(/开启动态通知)。"
+  },
+  "dyn_comment_watch_hours": {
+    "description": "置顶评论盯梢时长（小时）",
+    "type": "int",
+    "default": 2,
+    "hint": "一条视频发布后盯多久评论区，超时不再检查。实际生效钳制在 1-72 小时，默认 2。UP 通常发视频后不久就发置顶评论；若某 UP 常隔很久才补，再按需调大。"
+  },
+  "comment_notify_template": {
+    "description": "置顶评论通知模板",
+    "type": "string",
+    "default": "📌 {uname} 在视频置顶了评论\n📺 {title}\n💬 {text}\n🔗 {url}",
+    "hint": "占位符: {uname} UP主名称, {title} 视频标题, {text} 置顶评论正文, {url} 评论落地链接。写错占位符不影响推送（原样保留）。评论里的图片会自动附带(最多3张)。"
+  }
+}

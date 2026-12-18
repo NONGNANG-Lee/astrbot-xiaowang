@@ -1,0 +1,58 @@
+{
+  "learn_memes": {
+    "type": "bool", "description": "学习本群表情包", "default": true,
+    "hint": "识图和收录不限每日次数。附图或引用图片说「小汪学这张」可跳过抽签、频次和可爱度筛选，仍需通过内容检查。关闭后保留已有表情。"
+  },
+  "cute_sample_percent": {
+    "type": "int", "description": "首次出现时的抽查概率（%）", "default": 20,
+    "hint": "抽中后，模型认定为安全表情包且可爱程度至少 90 分才会收录。",
+    "slider": {"min": 0, "max": 100, "step": 5}
+  },
+  "popular_sample_percent": {
+    "type": "int", "description": "常用表情的抽查概率（%）", "default": 60,
+    "hint": "近 14 天每累计 3 次有效出现时抽查。短时间内同一人连发只算一次。",
+    "slider": {"min": 0, "max": 100, "step": 5}
+  },
+  "send_memes": {
+    "type": "bool", "description": "允许发送已收录的本群表情包", "default": true,
+    "hint": "点图、接话配图和无人点名时主动发图均不限每日次数。"
+  },
+  "sticker_only_percent": {
+    "type": "int", "description": "只用表情包回复的概率（%）", "default": 10,
+    "hint": "在适合单独用图回应的轻松群聊中抽取。需要具体答案或找不到合适的图时，仍用文字回复。和文字后配图共用一次抽签。",
+    "slider": {"min": 0, "max": 100, "step": 1}
+  },
+  "after_text_percent": {
+    "type": "int", "description": "文字说完再配图的概率（%）", "default": 10,
+    "hint": "等文字回复发完，结合双方语气挑一张本群表情包。没有合适的图就跳过。两项概率之和超过 100% 时，优先保留只用表情包的概率。",
+    "slider": {"min": 0, "max": 100, "step": 1}
+  },
+  "reply_repeat_minutes": {
+    "type": "int", "description": "同一张表情包的统计时长（分钟）", "default": 3,
+    "hint": "每次准备发图时，回看本群最近这段时间内同一张图的自动发送次数。群友明确点图不计入。",
+    "slider": {"min": 1, "max": 720, "step": 1}
+  },
+  "reply_repeat_limit": {
+    "type": "int", "description": "统计时长内同一张图最多自动发送几次", "default": 5,
+    "hint": "只发图、文字后配图和主动发图共用。达到上限时会换一张合适的图，没有就跳过配图。不同群分开统计。",
+    "slider": {"min": 1, "max": 100, "step": 1}
+  },
+  "ambient_percent": {
+    "type": "int", "description": "无人点名时的主动回应概率（%）", "default": 5,
+    "hint": "限明确的轻松场景，仅发一张匹配表情。两次无人点名的主动发图至少相隔 30 分钟，设为 0 即可关闭。",
+    "slider": {"min": 0, "max": 30, "step": 1}
+  },
+  "cooldown_minutes": {
+    "type": "int", "description": "发图后至少间隔几分钟才能无人点名主动插话", "default": 10,
+    "hint": "此间隔只用于无人点名的主动发图。正常接话和明确点图不受这项间隔限制。",
+    "slider": {"min": 1, "max": 120, "step": 1}
+  },
+  "lottery_enabled": {
+    "type": "bool", "description": "小汪 · 汪汪币抽奖", "default": true,
+    "hint": "仅处理运行时配置指定的主播直播间礼物。每累计 10 电池抽一次，抽中加 0.5 汪汪币。关闭后暂停抽奖、群聊绑定、查询和提醒，礼物仍由订阅助手记录。重新开启后处理积压礼物。"
+  },
+  "checkin_enabled": {
+    "type": "bool", "description": "小汪 · 人气票每日打卡", "default": true,
+    "hint": "按东八区每天 04:00 切日。当天第一张人气票额外计入 1 个电池，并在绑定群里提醒连续打卡天数。直播不足 2 小时或没有直播时不强制中断连续记录。"
+  }
+}

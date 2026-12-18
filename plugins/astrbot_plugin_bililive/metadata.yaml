@@ -1,0 +1,9 @@
+name: astrbot_plugin_bililive
+desc: B站直播提醒、小汪礼物记录、每日打卡时长记录、上舰与续舰监听、动态订阅及置顶评论补推，按 UP 主和接收群分别选择通知类型与 @全体成员。
+short_desc: 直播提醒 · 礼物记录 · 上舰监听 · 动态订阅
+display_name: B站订阅助手（本地定制）
+author: lianzy
+version: 2.7.0
+# 本地 ZIP 维护。原项目归属见 NOTICE.md，勿在此配置远程更新源。
+# 插件 WebUI 自定义页面（Plugin Pages）能力在 AstrBot v4.24.1 正式引入
+astrbot_version: ">=4.24.1"
